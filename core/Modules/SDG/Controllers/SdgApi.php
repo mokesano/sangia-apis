@@ -50,7 +50,7 @@ class SdgApi
         int    $offset         = 0,
         array  $suppliedWorks  = []
     ): array {
-        $orcid = trim($orcid);
+        $orcid = strtoupper(trim($orcid));
 
         // Use supplied works from Sangia Sciecola DB if provided (no ORCID fetch)
         if (!$forceRefresh && !empty($suppliedWorks)) {
@@ -62,6 +62,9 @@ class SdgApi
                 $worksRaw = $this->orcidClient->getWorksData($orcid, self::MAX_WORKS);
             } catch (\Throwable $e) {
                 return $this->error(502, 'ORCID API error: ' . $e->getMessage());
+            }
+            if ($worksRaw === []) {
+                return $this->error(404, "ORCID iD $orcid not found");
             }
 
             $works = [];

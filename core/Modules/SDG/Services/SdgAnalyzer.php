@@ -58,12 +58,15 @@ class SdgAnalyzer
             $causal = $this->v4Evaluator->detectCausalRelationship($fullText, $sdgCode, $relevantKeywords);
 
             // Perhitungan Kombinasi Skor Akhir
-            $combinedScore = (
-                ($baseScore['keyword_freq'] * $weights['KEYWORD_WEIGHT']) +
+            // Semua komponen bernilai 0–1. Hasilnya dibagi total bobot sehingga skor gabungan
+            // selalu 0–1, juga bila bobot dari admin tidak berjumlah tepat 1.
+            $weightSum = max(1e-9, array_sum($weights));
+            $combinedScore = min(1.0, (
+                ($baseScore['keyword_score'] * $weights['KEYWORD_WEIGHT']) +
                 ($baseScore['similarity'] * $weights['SIMILARITY_WEIGHT']) +
                 ($substantive['score'] * $weights['SUBSTANTIVE_WEIGHT']) +
                 ($causal['score'] * $weights['CAUSAL_WEIGHT'])
-            );
+            ) / max(1.0, $weightSum));
 
             $minScore   = $this->threshold('min',  SdgConfig::MIN_SCORE_THRESHOLD);
             $confScore  = $this->threshold('confidence', SdgConfig::CONFIDENCE_THRESHOLD);
@@ -83,7 +86,8 @@ class SdgAnalyzer
                     'confidence_level' => $this->getConfidenceLevel($combinedScore),
                     'contributor_type' => $contributorInfo,
                     'components' => [
-                        'keyword_score'     => round((float) $baseScore['keyword_freq'], 3),
+                        'keyword_score'     => round((float) $baseScore['keyword_score'], 3),
+                        'keyword_hits'      => (int) $baseScore['keyword_freq'],
                         'similarity_score'  => round((float) $baseScore['similarity'],   3),
                         'substantive_score' => round($substantive['score'],              3),
                         'causal_score'      => round($causal['score'],                   3),
@@ -110,7 +114,7 @@ class SdgAnalyzer
         // Urutkan dari confidence tertinggi
         arsort($sdgConfidence);
 
-        $maxSdgs = $this->config['max_sdgs'] ?? SdgConfig::MAX_SDGS_PER_WORK;
+        $maxSdgs = max(1, (int) ($this->config['max_sdgs'] ?? SdgConfig::MAX_SDGS_PER_WORK));
 
         // Batasi maksimal SDG per karya
         if (count($filteredSdgs) > $maxSdgs) {

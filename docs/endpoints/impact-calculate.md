@@ -132,6 +132,7 @@ SDG       = (coverage_ratio × 0.40 + avg_confidence × 0.60) × 100
   "weights": {
     "academic": 0.40, "social": 0.25, "economic": 0.20, "sdg": 0.15
   },
+  "missing_pillars": [],
   "sdg_tags": [
     { "sdg": 7,  "code": "SDG7",  "score": 0.724, "count": 42, "label": "Affordable and Clean Energy" },
     { "sdg": 13, "code": "SDG13", "score": 0.611, "count": 28, "label": "Climate Action" }
@@ -170,13 +171,25 @@ SDG       = (coverage_ratio × 0.40 + avg_confidence × 0.60) × 100
 }
 ```
 
+`missing_pillars` lists pillars computed as 0 because no input was supplied
+(`social`, `economic`, `academic_citations`). The composite formula is unchanged; the
+field only tells the consumer what the score does not cover yet.
+
+`supplied_scopus` may be sent without `scopus_id` — e.g. `{"author": {"h_index": 7,
+"citation_count": 210}}` computed from the consumer's own database.
+
+All pillar scores and `composite` are on a 0–100 scale; every SDG `score` is 0–1.
+
 ---
 
 ## Error Responses
 
+Errors use the real HTTP status code (previously some were sent as `200 OK`).
+
 | Code | Message | Cause |
 |------|---------|-------|
 | 400 | `orcid is required` | Missing `orcid` field |
+| 400 | `<field> must be a string` / `must be an object or array` | Wrong JSON type for a field |
 | 410 | `Batch session expired` | Gap between batch calls exceeded TTL — restart from `offset: 0` |
 | 502 | `ORCID fetch failed` | ORCID API unreachable |
 

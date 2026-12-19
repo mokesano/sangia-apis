@@ -13,7 +13,6 @@ namespace Sangia\Core\Modules\Scopus;
 class ScopusModule
 {
     private const API_BASE  = 'https://api.elsevier.com/content';
-    private const OPENALEX  = 'https://api.openalex.org';
     private const MAX_COUNT = 25;
     private const TIMEOUT   = 15;
 
@@ -42,6 +41,10 @@ class ScopusModule
         if (empty($authorId)) {
             return $this->error(400, 'authorid is required');
         }
+        // Scopus Author ID selalu numerik; tolak nilai lain agar tidak menyisip ke query Elsevier.
+        if (!preg_match('/^\d{5,15}$/', $authorId)) {
+            return $this->error(400, 'Invalid Scopus Author ID (digits only)');
+        }
 
         // Use supplied data from Sangia Sciecola DB (no external call needed)
         if (!$refresh && $suppliedData !== null) {
@@ -51,13 +54,15 @@ class ScopusModule
             ]);
         }
 
-        // Fetch fresh from Scopus / OpenAlex
+        // Fetch fresh from Scopus.
+        // Catatan: dulu ada cadangan ke OpenAlex dengan ID "A{scopusId}", padahal ID OpenAlex
+        // dan ID Scopus berbeda — hasilnya bisa penulis lain. Cadangan itu dihapus.
+        if (empty($this->apiKey)) {
+            return $this->error(503, 'Scopus API key not configured');
+        }
         $author = $this->fetchAuthorProfile($authorId);
         if (empty($author)) {
-            $author = $this->fetchAuthorFromOpenAlex($authorId);
-            if (empty($author)) {
-                return $this->error(404, "Author '$authorId' not found in Scopus or OpenAlex");
-            }
+            return $this->error(404, "Author '$authorId' not found in Scopus");
         }
 
         $publications = $this->fetchAuthorPublications($authorId, $count);
@@ -111,27 +116,6 @@ class ScopusModule
             'orcid'          => $coredata['orcid'] ?? null,
             'scopus_id'      => $authorId,
             'data_source'    => 'scopus',
-        ];
-    }
-
-    private function fetchAuthorFromOpenAlex(string $authorId): array
-    {
-        $url  = self::OPENALEX . "/authors/a$authorId?select=id,display_name,last_known_institution,works_count,cited_by_count,summary_stats";
-        $data = $this->httpGet($url, ['Accept: application/json']);
-
-        if (empty($data) || isset($data['error'])) return [];
-
-        $institution = $data['last_known_institution']['display_name'] ?? '';
-        $stats       = $data['summary_stats'] ?? [];
-
-        return [
-            'author_id'      => $authorId,
-            'full_name'      => $data['display_name'] ?? '',
-            'affiliation'    => $institution,
-            'h_index'        => (int) ($stats['h_index'] ?? 0),
-            'document_count' => (int) ($data['works_count'] ?? 0),
-            'citation_count' => (int) ($data['cited_by_count'] ?? 0),
-            'data_source'    => 'openalex_fallback',
         ];
     }
 

@@ -167,15 +167,21 @@ class SangiaScoreEngine
 
         // Resolve Scopus data
         $rawScopusData = null;
-        if ($scopusId) {
-            if (!$refresh && $suppliedScopus !== null) {
-                $scopusData   = $suppliedScopus;
-                $scopusSource = 'sangia_sciecola_db';
-            } else {
-                $scopusFull    = $this->scopus->getAuthor($scopusId, 25, false);
+        if (!$refresh && $suppliedScopus !== null) {
+            // Metrik akademik (h-index, sitasi) dari database Sciecola — dipakai juga bila
+            // peneliti belum punya Scopus Author ID.
+            $scopusData   = $suppliedScopus;
+            $scopusSource = 'sangia_sciecola_db';
+        } elseif ($scopusId) {
+            $scopusFull = $this->scopus->getAuthor($scopusId, 25, false);
+            if (($scopusFull['status'] ?? '') === 'success') {
                 $scopusData    = $scopusFull;
                 $scopusSource  = 'scopus_api';
                 $rawScopusData = $scopusFull['raw_data'] ?? null;
+            } else {
+                // Scopus tidak tersedia: jangan perlakukan pesan error sebagai data penulis.
+                $scopusData   = [];
+                $scopusSource = 'scopus_unavailable';
             }
         } else {
             $scopusData   = [];
@@ -202,6 +208,13 @@ class SangiaScoreEngine
             2
         );
 
+        // Pilar tanpa data masukan tetap dihitung 0 (rumus tidak diubah) — dilaporkan
+        // agar konsumen tahu skor komposit belum mencakup pilar tersebut.
+        $missingPillars = [];
+        if ($socialScore <= 0.0 && empty($social))     $missingPillars[] = 'social';
+        if ($economicScore <= 0.0 && empty($economic)) $missingPillars[] = 'economic';
+        if (empty($scopusData))                        $missingPillars[] = 'academic_citations';
+
         $result = [
             'status'           => 'success',
             'orcid'            => $orcid,
@@ -214,6 +227,7 @@ class SangiaScoreEngine
                 'sdg'       => round($sdgScore,      2),
             ],
             'weights'          => $w,
+            'missing_pillars'  => $missingPillars,
             'sdg_tags'         => $sdgTags,
             'sdg_by_work'      => $sdgByWork,
             'academic_metrics' => $this->academicMetrics($works, $scopusData),
@@ -283,7 +297,8 @@ class SangiaScoreEngine
 
         $coverage      = min(1.0, count($sdgTags) / 5);
         $avgConfidence = array_sum(array_column($sdgTags, 'score')) / count($sdgTags);
-        $sdgScore      = round(($coverage * 0.4 + $avgConfidence * 0.6) * 100, 2);
+        $avgConfidence = max(0.0, min(1.0, $avgConfidence));
+        $sdgScore      = round(min(100.0, ($coverage * 0.4 + $avgConfidence * 0.6) * 100), 2);
 
         return [$sdgScore, $sdgTags, $byWork];
     }
@@ -296,7 +311,7 @@ class SangiaScoreEngine
             array_map(fn($k) => isset($social[$k]) ? (float) $social[$k] : null, $keys),
             fn($v) => $v !== null
         ));
-        return empty($values) ? 0.0 : round(array_sum($values) / count($values), 2);
+        return empty($values) ? 0.0 : round(max(0.0, min(100.0, array_sum($values) / count($values))), 2);
     }
 
     private function computeEconomicScore(array $economic): float
@@ -307,7 +322,7 @@ class SangiaScoreEngine
             array_map(fn($k) => isset($economic[$k]) ? (float) $economic[$k] : null, $keys),
             fn($v) => $v !== null
         ));
-        return empty($values) ? 0.0 : round(array_sum($values) / count($values), 2);
+        return empty($values) ? 0.0 : round(max(0.0, min(100.0, array_sum($values) / count($values))), 2);
     }
 
     private function academicMetrics(array $works, array $scopusData): array

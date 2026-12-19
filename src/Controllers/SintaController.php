@@ -12,7 +12,7 @@ class SintaController extends BaseController
     {
         set_time_limit(45);
 
-        $issn    = trim($_GET['issn']    ?? '');
+        $issn    = $this->stringParam($_GET, 'issn');
         $refresh = filter_var($_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         if (empty($issn)) {

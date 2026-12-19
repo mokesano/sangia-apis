@@ -14,11 +14,11 @@ class RecommendationController extends BaseController
 
         $body = $this->jsonBody();
 
-        $stakeholderType   = trim($body['stakeholder_type']    ?? 'government');
-        $domain            = trim($body['domain']              ?? 'general');
-        $timeHorizon       = trim($body['time_horizon']        ?? 'medium');
-        $region            = trim($body['region']              ?? '');
-        $researchLandscape = $body['research_landscape']       ?? [];
+        $stakeholderType   = $this->stringParam($body, 'stakeholder_type', 'government');
+        $domain            = $this->stringParam($body, 'domain', 'general');
+        $timeHorizon       = $this->stringParam($body, 'time_horizon', 'medium');
+        $region            = $this->stringParam($body, 'region');
+        $researchLandscape = $this->arrayParam($body, 'research_landscape');
 
         Response::json(
             (new PolicyRecommendationEngine())->generate(

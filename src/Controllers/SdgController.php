@@ -19,25 +19,25 @@ class SdgController extends BaseController
         ignore_user_abort(true);
 
         $body     = $this->jsonBody();
-        $orcid    = trim($body['orcid']    ?? $_GET['orcid']   ?? '');
-        $doi      = trim($body['doi']      ?? $_GET['doi']     ?? '');
-        $title    = trim($body['title']    ?? '');
-        $abstract = trim($body['abstract'] ?? '');
+        $orcid    = $this->stringParam($body, 'orcid') ?: $this->stringParam($_GET, 'orcid');
+        $doi      = $this->stringParam($body, 'doi')   ?: $this->stringParam($_GET, 'doi');
+        $title    = $this->stringParam($body, 'title');
+        $abstract = $this->stringParam($body, 'abstract');
         $refresh  = filter_var($body['refresh'] ?? $_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $offset   = max(0, (int) ($body['offset']     ?? $_GET['offset']     ?? 0));
         $batch    = max(1, min(50, (int) ($body['batch_size'] ?? $_GET['batch_size'] ?? 20)));
 
         // Sangia Sciecola supplies pre-fetched works from its DB to avoid redundant cURL
-        $suppliedWorks = $body['supplied_works'] ?? [];
+        $suppliedWorks = $this->arrayParam($body, 'supplied_works');
 
         // Merge: VersionConfig defaults ← request-level weights from Sangia Sciecola admin
         $versionCfg     = VersionConfig::get($version);
-        $requestWeights = $body['weights'] ?? [];
+        $requestWeights = $this->arrayParam($body, 'weights');
         if (!empty($requestWeights)) {
             $versionCfg = array_merge($versionCfg, array_intersect_key($requestWeights, [
                 'keyword' => 1, 'similarity' => 1, 'substantive' => 1, 'causal' => 1, 'max_sdgs' => 1,
             ]));
-            if (isset($requestWeights['thresholds'])) {
+            if (isset($requestWeights['thresholds']) && is_array($requestWeights['thresholds'])) {
                 $versionCfg['thresholds'] = array_merge(
                     $versionCfg['thresholds'] ?? [],
                     $requestWeights['thresholds']
@@ -52,6 +52,9 @@ class SdgController extends BaseController
         $api        = new SdgApi($analyzer);
 
         if ($orcid) {
+            if (!preg_match('/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/', strtoupper($orcid))) {
+                Response::json(['status' => 'error', 'code' => 400, 'message' => "Invalid ORCID: $orcid"], 400);
+            }
             Response::json($api->handleOrcidRequest($orcid, $refresh, $batch, $offset, $suppliedWorks));
         } elseif ($doi) {
             Response::json($api->handleDoiRequest($doi, $refresh));
@@ -101,6 +104,8 @@ class SdgController extends BaseController
                 'POST /api/v1/impact/calculate'        => 'Sangia Wizdam Score — composite (batched)',
                 'POST /api/v1/trend/analyze'           => 'Trend Analysis — impact_trajectory | sdg_evolution | collaboration_network | citation_growth',
                 'POST /api/v1/recommendation/policy'   => 'Policy Recommendations — government | institution | industry | researcher | community',
+                'POST /api/v1/researcher/lookup/scopus' => 'Researcher profile by Scopus Author ID',
+                'POST /api/v1/researcher/lookup/sinta'  => 'Researcher profile by SINTA ID (researcherid: 501 not supported)',
                 'POST /api/v1/admin/keys/revoke'       => 'Revoke an API key (service calls only)',
             ],
             'supplied_data'   => 'All ORCID-based endpoints accept "supplied_works" and "supplied_scopus" in request body to skip external API calls when Sangia Sciecola already has the data.',

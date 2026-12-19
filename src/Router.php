@@ -9,6 +9,7 @@ use Sangia\Api\Controllers\ImpactController;
 use Sangia\Api\Controllers\JournalController;
 use Sangia\Api\Controllers\OrcidController;
 use Sangia\Api\Controllers\RecommendationController;
+use Sangia\Api\Controllers\ResearcherController;
 use Sangia\Api\Controllers\ScopusController;
 use Sangia\Api\Controllers\SdgController;
 use Sangia\Api\Controllers\SintaController;
@@ -65,10 +66,10 @@ class Router
             return true;
         }
 
-        // SDG — alias → v5
+        // SDG — alias → v5 (dilayani langsung; redirect 307 tidak diikuti klien cURL)
         if ($method === 'POST' && $uri === '/api/v1/sdg/classify') {
-            header('Location: /api/v1/sdg/v5/classify', true, 307);
-            exit;
+            (new SdgController())->classify('v5');
+            return true;
         }
 
         // Scopus author
@@ -116,6 +117,12 @@ class Router
         // Policy Recommendation Engine (API #8)
         if ($method === 'POST' && $uri === '/api/v1/recommendation/policy') {
             (new RecommendationController())->policy();
+            return true;
+        }
+
+        // Researcher lookup (scopus | sinta | researcherid)
+        if ($method === 'POST' && preg_match('#^/api/v1/researcher/lookup/(scopus|sinta|researcherid)$#', $uri, $m)) {
+            (new ResearcherController())->lookup($m[1]);
             return true;
         }
 

@@ -10,6 +10,8 @@ use Sangia\Api\Config\Config;
 class Connection
 {
     private static ?PDO $pdo = null;
+    /** Mencegah percobaan koneksi berulang (dan timeout berulang) dalam satu request. */
+    private static bool $failed = false;
 
     /**
      * Returns a shared PDO instance, or null if DB is not configured / unreachable.
@@ -19,6 +21,9 @@ class Connection
     {
         if (self::$pdo !== null) {
             return self::$pdo;
+        }
+        if (self::$failed) {
+            return null;
         }
 
         $driver   = Config::get('DB_DRIVER', 'mysql');
@@ -43,9 +48,12 @@ class Connection
                 PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES   => false,
+                PDO::ATTR_TIMEOUT            => 5,
             ]);
-        } catch (PDOException) {
-            self::$pdo = null;
+        } catch (PDOException $e) {
+            self::$pdo    = null;
+            self::$failed = true;
+            error_log('[Connection] DB unavailable: ' . $e->getMessage());
         }
 
         return self::$pdo;

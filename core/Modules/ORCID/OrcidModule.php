@@ -38,7 +38,7 @@ class OrcidModule
         ?array  $suppliedWorks  = null,
         ?array  $suppliedPerson = null
     ): array {
-        $orcid = trim($orcid);
+        $orcid = strtoupper(trim($orcid));
         if (!preg_match('/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/', $orcid)) {
             return $this->error(400, "Invalid ORCID format: $orcid");
         }
@@ -63,6 +63,10 @@ class OrcidModule
             $worksRaw  = $this->orcidClient->getWorksData($orcid, $limit);
         } catch (\Throwable $e) {
             return $this->error(502, 'ORCID API error: ' . $e->getMessage());
+        }
+
+        if ($personRaw === [] && $worksRaw === []) {
+            return $this->error(404, "ORCID iD $orcid not found");
         }
 
         $person = $this->parsePerson($personRaw);

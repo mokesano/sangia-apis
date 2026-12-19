@@ -14,19 +14,19 @@ class ImpactController extends BaseController
         ignore_user_abort(true);
 
         $body     = $this->jsonBody();
-        $orcid    = trim($body['orcid']      ?? '');
-        $scopusId = trim($body['scopus_id']  ?? '') ?: null;
-        $social   = $body['social']           ?? [];
-        $economic = $body['economic']         ?? [];
+        $orcid    = $this->stringParam($body, 'orcid');
+        $scopusId = $this->stringParam($body, 'scopus_id') ?: null;
+        $social   = $this->arrayParam($body, 'social');
+        $economic = $this->arrayParam($body, 'economic');
         $refresh  = filter_var($body['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $offset   = max(0, (int) ($body['offset']     ?? $_GET['offset']     ?? 0));
         $batch    = max(1, min(50, (int) ($body['batch_size'] ?? $_GET['batch_size'] ?? 20)));
-        $weights  = $body['weights']          ?? [];
+        $weights  = $this->arrayParam($body, 'weights');
 
         // Sangia Sciecola supplies pre-fetched data from its DB to avoid redundant cURL
-        $suppliedWorks  = $body['supplied_works']                         ?? [];
-        $suppliedPerson = isset($body['supplied_person']) ? $body['supplied_person'] : null;
-        $suppliedScopus = isset($body['supplied_scopus']) ? $body['supplied_scopus'] : null;
+        $suppliedWorks  = $this->arrayParam($body, 'supplied_works');
+        $suppliedPerson = $this->optionalArrayParam($body, 'supplied_person');
+        $suppliedScopus = $this->optionalArrayParam($body, 'supplied_scopus');
 
         if (empty($orcid)) {
             Response::json(['status' => 'error', 'message' => 'orcid is required'], 400);

@@ -107,6 +107,8 @@ curl -X POST https://api.sangia.org/api/v1/sdg/v5/classify \
 | `POST` | `/api/v1/impact/calculate` | 🔒 API Key | Sangia Wizdam Score |
 | `POST` | `/api/v1/trend/analyze` | 🔒 API Key | Trend analysis |
 | `POST` | `/api/v1/recommendation/policy` | 🔒 API Key | Rekomendasi kebijakan |
+| `POST` | `/api/v1/researcher/lookup/scopus` | 🔒 API Key | Profil peneliti dari Scopus Author ID (butuh `SCOPUS_API_KEY`) |
+| `POST` | `/api/v1/researcher/lookup/sinta` | 🔒 API Key | Profil peneliti dari SINTA ID (scraping halaman publik SINTA). `researcherid`: tidak didukung, 501 |
 | `POST` | `/api/v1/admin/keys/revoke` | 🔒 API Key | Cabut API key |
 
 > 📘 Dokumentasi lengkap dengan contoh request/response: [docs/API.md](https://github.com/mokesano/sangia-apis/blob/master/docs/API.md)

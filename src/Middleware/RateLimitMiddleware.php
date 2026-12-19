@@ -13,6 +13,11 @@ use Sangia\Gateway\ApiKeyMiddleware;
  * Uses DB (api_rate_limits) when available; falls back to file-based store.
  * Default: 60 requests per 60-second window per API key user_id.
  * Override via env: RATE_LIMIT_REQUESTS, RATE_LIMIT_WINDOW
+ *
+ * Service keys (one key shared by every user of a consumer app, e.g. Sciecola) get a
+ * separate, higher budget so one busy app does not hit 429 for all its users:
+ *   RATE_LIMIT_SERVICE_USER_IDS  comma-separated key user_ids (default: sciecola)
+ *   RATE_LIMIT_SERVICE_REQUESTS  requests per window for those keys (default: 600)
  */
 class RateLimitMiddleware
 {
@@ -23,6 +28,11 @@ class RateLimitMiddleware
         $maxRequests = (int) (Config::get('RATE_LIMIT_REQUESTS') ?: 60);
         $windowSecs  = (int) (Config::get('RATE_LIMIT_WINDOW')   ?: 60);
         $userId      = ApiKeyMiddleware::getUserId() ?? 'anon';
+
+        $serviceIds = array_filter(array_map('trim', explode(',', (string) Config::get('RATE_LIMIT_SERVICE_USER_IDS', 'sciecola'))));
+        if (in_array($userId, $serviceIds, true)) {
+            $maxRequests = (int) (Config::get('RATE_LIMIT_SERVICE_REQUESTS') ?: 600);
+        }
 
         $pdo = Connection::get();
         if ($pdo !== null) {
@@ -83,14 +93,14 @@ class RateLimitMiddleware
     {
         $dir  = self::STORE_DIR;
         $file = $dir . '/' . hash('sha256', $userId) . '.json';
-        @mkdir($dir, 0755, true);
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
 
         $now  = time();
         $data = self::readStore($file);
 
         $data['hits'] = array_values(array_filter(
             $data['hits'] ?? [],
-            fn(int $ts) => $ts > $now - $windowSecs
+            fn($ts) => is_int($ts) && $ts > $now - $windowSecs
         ));
 
         $count = count($data['hits']);
@@ -139,6 +149,8 @@ class RateLimitMiddleware
 
     private static function writeStore(string $file, array $data): void
     {
-        file_put_contents($file, json_encode($data), LOCK_EX);
+        if (@file_put_contents($file, json_encode($data), LOCK_EX) === false) {
+            error_log('[RateLimit] cannot write ' . $file);
+        }
     }
 }

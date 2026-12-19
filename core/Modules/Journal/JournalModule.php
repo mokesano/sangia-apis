@@ -99,7 +99,9 @@ class JournalModule
                 'issn_print'       => $entry['prism:issn'] ?? $issn,
                 'issn_electronic'  => $entry['prism:eIssn'] ?? null,
                 'publisher'        => $entry['dc:publisher'] ?? null,
-                'country'          => $entry['prism:aggregationType'] ?? null,
+                // API serial-title Scopus tidak menyediakan negara penerbit; sebelumnya kolom ini
+                // keliru diisi tipe agregasi ("Journal").
+                'country'          => null,
                 'open_access'      => $entry['openaccess'] ?? null,
                 'publication_type' => $entry['prism:aggregationType'] ?? 'Journal',
                 'active'           => ($entry['active-or-inactiveDtxt'] ?? 'Active') === 'Active',

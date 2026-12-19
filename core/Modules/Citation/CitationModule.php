@@ -73,6 +73,17 @@ class CitationModule
 
         $consolidated = $this->consolidate($raw);
 
+        // Tanpa metadata Crossref dan tanpa satu pun sitasi dari semua sumber, kita tidak bisa
+        // membedakan "DOI tidak ada" dari "semua sumber gagal dihubungi" — laporkan sebagai
+        // error, bukan "success" berisi nol.
+        if (($meta['title'] ?? '') === '' && $counts['best'] === 0 && $consolidated === []) {
+            return [
+                'status'  => 'error',
+                'code'    => 404,
+                'message' => "No metadata or citations found for DOI $doi (not registered, or all citation sources unreachable)",
+            ];
+        }
+
         return [
             'status'            => 'success',
             'doi'               => $doi,

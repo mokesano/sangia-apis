@@ -8,7 +8,7 @@ class Config
     private static array $config = [];
     private static bool $loaded = false;
 
-    public static function load(string $envFile = null): void
+    public static function load(?string $envFile = null): void
     {
         if (self::$loaded) return;
 
