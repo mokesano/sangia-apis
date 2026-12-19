@@ -22,7 +22,7 @@ Fetch a researcher's author profile and recent publications from the Scopus API 
 
 ## Request Body (optional — supplied data)
 
-Send pre-fetched Scopus data from Sangia Scieco DB to skip the Scopus cURL call:
+Send pre-fetched Scopus data from Sangia Sciecola DB to skip the Scopus cURL call:
 
 ```json
 {
@@ -95,7 +95,7 @@ Send pre-fetched Scopus data from Sangia Scieco DB to skip the Scopus cURL call:
 }
 ```
 
-### From Sangia Scieco DB
+### From Sangia Sciecola DB
 
 ```json
 {
@@ -103,7 +103,7 @@ Send pre-fetched Scopus data from Sangia Scieco DB to skip the Scopus cURL call:
   "author_id":   "57200000000",
   "author":      { "...": "from supplied_scopus.author" },
   "publications":[ { "...": "from supplied_scopus.publications" } ],
-  "data_source": "sangia_scieco_db",
+  "data_source": "sangia_sciecola_db",
   "cache_info":  { "from_cache": false }
 }
 ```
@@ -121,11 +121,11 @@ Send pre-fetched Scopus data from Sangia Scieco DB to skip the Scopus cURL call:
 
 ---
 
-## Usage in Sangia Scieco
+## Usage in Sangia Sciecola
 
 ### 1. Enrich Researcher Profile with Scopus Data
 
-Scopus provides h-index, citation count, and verified publication list — critical for the Academic pillar of Sangia Impact Score.
+Scopus provides h-index, citation count, and verified publication list — critical for the Academic pillar of Sangia Wizdam Score.
 
 ```php
 public function enrichWithScopus(string $orcid, string $scopusId): array
@@ -155,7 +155,7 @@ public function enrichWithScopus(string $orcid, string $scopusId): array
 
 ### 2. Link Scopus ID to ORCID
 
-ORCID works often include the Scopus Author ID in `external_ids`. Sangia Scieco should extract and store it:
+ORCID works often include the Scopus Author ID in `external_ids`. Sangia Sciecola should extract and store it:
 
 ```php
 $orcidProfile = $this->getOrcidProfile($orcid);
@@ -188,7 +188,7 @@ CREATE TABLE researcher_metrics (
 );
 ```
 
-### 4. Use in Sangia Scieco Dashboard
+### 4. Use in Sangia Sciecola Dashboard
 
 The Scopus data powers several UI components:
 - **Researcher card:** h-index badge, citation count, document count

@@ -4,7 +4,7 @@
 **Versi API:** v1
 **Autentikasi:** `X-API-Key: sg_{user_id}_{timestamp}_{hmac16}`
 
-> API key dihasilkan oleh **Sangia Scieco** dan divalidasi secara stateless menggunakan HMAC-SHA256.
+> API key dihasilkan oleh **Sangia Sciecola** dan divalidasi secara stateless menggunakan HMAC-SHA256.
 > Semua endpoint wajib menyertakan API key kecuali yang ditandai _(publik)_.
 
 ---
@@ -35,7 +35,7 @@ Setiap endpoint memiliki dokumentasi terpisah di [`docs/endpoints/`](endpoints/)
 - Response schema dengan contoh JSON
 - Daftar error codes
 - Panduan penggunaan umum
-- Panduan integrasi di Sangia Scieco (kode PHP + SQL)
+- Panduan integrasi di Sangia Sciecola (kode PHP + SQL)
 
 ---
 
@@ -65,11 +65,11 @@ Header response: `X-RateLimit-Limit`, `X-RateLimit-Remaining`
 ## Arsitektur Data
 
 sangia-apis adalah **pure analysis engine** — tidak menyimpan hasil apapun secara permanen.
-Semua persistensi data adalah tanggung jawab **Sangia Scieco**.
+Semua persistensi data adalah tanggung jawab **Sangia Sciecola**.
 
-### Pola `supplied_data` — Kirim data dari DB Sangia Scieco
+### Pola `supplied_data` — Kirim data dari DB Sangia Sciecola
 
-Jika Sangia Scieco sudah memiliki data di DB, kirimkan dalam request body.
+Jika Sangia Sciecola sudah memiliki data di DB, kirimkan dalam request body.
 sangia-apis akan menggunakan data tersebut **tanpa melakukan cURL ke API eksternal**.
 
 ```json
@@ -97,12 +97,12 @@ sangia-apis akan menggunakan data tersebut **tanpa melakukan cURL ke API ekstern
 }
 ```
 
-Response saat data disupply: `"data_source": "sangia_scieco_db"`
+Response saat data disupply: `"data_source": "sangia_sciecola_db"`
 
-### Pola `raw_data` — Simpan hasil ke DB Sangia Scieco
+### Pola `raw_data` — Simpan hasil ke DB Sangia Sciecola
 
 Ketika sangia-apis mengambil data dari API eksternal (ORCID/Scopus/dll), response menyertakan field `raw_data` berisi data mentah beserta `fetched_at`.
-Sangia Scieco harus menyimpan ini ke tabelnya (citations_cache, author_profiles_cache, dll).
+Sangia Sciecola harus menyimpan ini ke tabelnya (citations_cache, author_profiles_cache, dll).
 
 ```json
 {
@@ -123,7 +123,7 @@ Response saat data diambil dari API eksternal: `"data_source": "orcid_api"` / `"
 ## Override Bobot Analisis
 
 Semua endpoint SDG classify dan impact calculate menerima objek `weights` dalam request body.
-Bobot dari Sangia Scieco admin panel **selalu prioritas**; nilai default dalam kode hanya fallback.
+Bobot dari Sangia Sciecola admin panel **selalu prioritas**; nilai default dalam kode hanya fallback.
 
 ### SDG Classify — override bobot + threshold:
 ```json
@@ -168,7 +168,7 @@ Client memanggil endpoint berulang kali dengan `next_offset` sampai mendapat `st
 - `offset` (int, default `0`) — posisi mulai batch
 - `batch_size` (int, default `20`, max `50`) — jumlah karya per request
 
-**Contoh alur (JavaScript/Sangia Scieco):**
+**Contoh alur (JavaScript/Sangia Sciecola):**
 ```javascript
 async function classifyWithBatch(orcid, endpoint) {
   let offset = 0;
@@ -252,7 +252,7 @@ Klasifikasi SDG dari teks, DOI, atau ORCID.
 }
 ```
 Gunakan **salah satu**: `title+abstract`, `doi`, atau `orcid`. Jika `orcid`, gunakan pola batch.
-`supplied_works` — opsional, kirim data karya dari DB Sangia Scieco untuk skip fetch ORCID.
+`supplied_works` — opsional, kirim data karya dari DB Sangia Sciecola untuk skip fetch ORCID.
 
 **Response (title+abstract):**
 ```json
@@ -430,7 +430,7 @@ Skor dan grade jurnal dari SINTA (Kemenristekdikti).
 ---
 
 ### POST `/api/v1/impact/calculate`
-Hitung Sangia Impact Score (komposit 4 pilar). Mendukung pola batch dan supplied data.
+Hitung Sangia Wizdam Score (komposit 4 pilar). Mendukung pola batch dan supplied data.
 
 **Request body:**
 ```json
@@ -539,7 +539,7 @@ Analisis tren berdasarkan data karya peneliti.
     "peak_year": 2023,
     "total_works_analyzed": 75
   },
-  "data_source": "sangia_scieco_db",
+  "data_source": "sangia_sciecola_db",
   "api_version": "v1.0-trend"
 }
 ```
@@ -643,7 +643,7 @@ Rekomendasi kebijakan berbasis data riset.
 ---
 
 ### POST `/api/v1/admin/keys/revoke`
-Cabut API key (hanya untuk panggilan dari backend Sangia Scieco).
+Cabut API key (hanya untuk panggilan dari backend Sangia Sciecola).
 
 **Request body:**
 ```json

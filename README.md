@@ -32,7 +32,7 @@
 
 ## 📖 Tentang
 
-**Sangia APIs** adalah *pure analysis engine* yang menjadi jantung komputasi ekosistem **Sangia Publishing**. Berbeda dari aplikasi monolitik, engine ini **tidak menyimpan data apapun** — semua analisis dilakukan secara *on‑the‑fly* berdasarkan data yang dikirim oleh **Sangia Scieco** (frontend). Hasilnya: arsitektur yang ringan, mudah di-scale, dan bebas *caching artifact*.
+**Sangia APIs** adalah *pure analysis engine* yang menjadi jantung komputasi ekosistem **Sangia Publishing**. Berbeda dari aplikasi monolitik, engine ini **tidak menyimpan data apapun** — semua analisis dilakukan secara *on‑the‑fly* berdasarkan data yang dikirim oleh **Sangia Sciecola** (frontend). Hasilnya: arsitektur yang ringan, mudah di-scale, dan bebas *caching artifact*.
 
 > **Base URL**: `https://api.sangia.org`  
 > **Versi API**: `v1`  
@@ -45,7 +45,7 @@
 | Masalah | Solusi |
 | :--- | :--- |
 | Anda butuh klasifikasi SDG untuk ribuan artikel ilmiah. | POST `/api/v1/sdg/v5/classify` — klasifikasi multilevel dengan bobot dinamis. |
-| Anda ingin menghitung *impact score* jurnal secara otomatis. | POST `/api/v1/impact/calculate` — Sangia Impact Score siap pakai. |
+| Anda ingin menghitung *impact score* jurnal secara otomatis. | POST `/api/v1/impact/calculate` — Sangia Wizdam Score siap pakai. |
 | Anda perlu rekomendasi kebijakan berbasis data riset. | POST `/api/v1/recommendation/policy` — analisis *evidence‑based*. |
 | Data peneliti dan publikasi sudah ada di database Anda. | Kirim sebagai `supplied_data` — engine tidak perlu cURL ke API eksternal. |
 | Keamanan API tanpa session server. | HMAC‑SHA256 stateless authentication dengan TTL 1 tahun. |
@@ -104,7 +104,7 @@ curl -X POST https://api.sangia.org/api/v1/sdg/v5/classify \
 | `GET` | `/api/v1/citation/doi` | 🔒 API Key | Sitasi multi‑sumber |
 | `GET` | `/api/v1/journal/metrics` | 🔒 API Key | Metrik jurnal Scopus |
 | `GET` | `/api/v1/sinta/score` | 🔒 API Key | Skor jurnal SINTA |
-| `POST` | `/api/v1/impact/calculate` | 🔒 API Key | Sangia Impact Score |
+| `POST` | `/api/v1/impact/calculate` | 🔒 API Key | Sangia Wizdam Score |
 | `POST` | `/api/v1/trend/analyze` | 🔒 API Key | Trend analysis |
 | `POST` | `/api/v1/recommendation/policy` | 🔒 API Key | Rekomendasi kebijakan |
 | `POST` | `/api/v1/admin/keys/revoke` | 🔒 API Key | Cabut API key |
@@ -124,7 +124,7 @@ Contoh: sg_42_1719000000_a3f8e2c1d5b7
 
 | Parameter | Deskripsi |
 | :--- | :--- |
-| `user_id` | ID pengguna dari Sangia Scieco |
+| `user_id` | ID pengguna dari Sangia Sciecola |
 | `unix_timestamp` | Timestamp saat key dibuat |
 | `hmac16` | 16 karakter pertama dari `HMAC-SHA256(user_id:timestamp, SANGIA_SHARED_SECRET)` |
 | **TTL** | 1 tahun sejak `timestamp` |
@@ -147,7 +147,7 @@ Contoh: sg_42_1719000000_a3f8e2c1d5b7
 | 👤 **ORCID** | `core/Modules/ORCID` | Profil peneliti ORCID |
 | 📄 **Citation** | `core/Modules/Citation` | Sitasi multi‑sumber (DOI‑based) |
 | 🏫 **Sinta** | `core/Modules/Sinta` | Skor jurnal SINTA Kemdikbud |
-| ⭐ **SangiaScore** | `core/Modules/SangiaScore` | Kalkulasi Sangia Impact Score |
+| ⭐ **SangiaScore** | `core/Modules/SangiaScore` | Kalkulasi Sangia Wizdam Score |
 | 📈 **Trend** | `core/Modules/Trend` | Analisis tren riset |
 | 🎯 **Recommendation** | `core/Modules/Recommendation` | Rekomendasi kebijakan berbasis bukti |
 | 📰 **Journal** | `core/Modules/Journal` | Metrik jurnal |
@@ -156,7 +156,7 @@ Contoh: sg_42_1719000000_a3f8e2c1d5b7
 
 ## 🔄 Pola `supplied_data`
 
-Jika **Sangia Scieco** sudah memiliki data di database, kirimkan dalam request body. Engine akan menggunakan data tersebut **tanpa melakukan HTTP request ke API eksternal**, sehingga lebih cepat dan hemat *rate limit*.
+Jika **Sangia Sciecola** sudah memiliki data di database, kirimkan dalam request body. Engine akan menggunakan data tersebut **tanpa melakukan HTTP request ke API eksternal**, sehingga lebih cepat dan hemat *rate limit*.
 
 ```json
 {

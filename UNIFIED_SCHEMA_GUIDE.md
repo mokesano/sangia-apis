@@ -145,30 +145,30 @@ RATE_LIMIT_WINDOW=60
 
 | Tabel | Ditulis oleh | Dibaca oleh | Keterangan |
 |---|---|---|---|
-| `institutions` | sikola, mapper | semua | Data institusi/universitas |
-| `researchers` | mapper, sikola | semua | Profil peneliti unified (ORCID as PK) |
+| `institutions` | sciecola, mapper | semua | Data institusi/universitas |
+| `researchers` | mapper, sciecola | semua | Profil peneliti unified (ORCID as PK) |
 
 ### Layer 2 — Knowledge (Publikasi & Jurnal)
 
 | Tabel | Ditulis oleh | Dibaca oleh | Keterangan |
 |---|---|---|---|
 | `journals` | mapper | semua | Metadata jurnal (ISSN, SJR, SINTA) |
-| `publications` | mapper, sikola | semua | Karya ilmiah (DOI as PK) |
-| `publication_authors` | mapper, sikola | semua | Relasi publikasi ↔ peneliti |
+| `publications` | mapper, sciecola | semua | Karya ilmiah (DOI as PK) |
+| `publication_authors` | mapper, sciecola | semua | Relasi publikasi ↔ peneliti |
 
 ### Layer 3 — Intelligence (SDG Mapping & Analytics)
 
 | Tabel | Ditulis oleh | Dibaca oleh | Keterangan |
 |---|---|---|---|
-| `work_sdgs` | mapper | analytics, sikola | SDG mapping per publikasi (granular) |
+| `work_sdgs` | mapper | analytics, sciecola | SDG mapping per publikasi (granular) |
 | `ecosystem_cache` | semua | semua | Central cache layer (TTL-based) |
-| `analytics_snapshots` | analytics | analytics, sikola | Pre-computed aggregates (trends, metrics) |
+| `analytics_snapshots` | analytics | analytics, sciecola | Pre-computed aggregates (trends, metrics) |
 
 ### Layer 4 — Platform (API & Infrastructure)
 
 | Tabel | Ditulis oleh | Dibaca oleh | Keterangan |
 |---|---|---|---|
-| `api_keys` | sikola (via sangia-apis) | apis | API key hashes, revocation status |
+| `api_keys` | sciecola (via sangia-apis) | apis | API key hashes, revocation status |
 | `api_rate_limits` | apis | apis | Rate limit counters (optional) |
 | `jobs` | semua | semua | Background job queue (future) |
 
@@ -484,7 +484,7 @@ GRANT SELECT, INSERT, UPDATE ON sangia_ecosystem.work_sdgs TO 'sangia_mapper'@'%
 GRANT SELECT, INSERT, UPDATE ON sangia_ecosystem.ecosystem_cache TO 'sangia_mapper'@'%';
 
 -- sangia-scieco: Identity + knowledge base writer
-CREATE USER 'sangia_scieco'@'%' IDENTIFIED BY 'sikola_password';
+CREATE USER 'sangia_scieco'@'%' IDENTIFIED BY 'scieco_password';
 GRANT SELECT, INSERT, UPDATE ON sangia_ecosystem.institutions TO 'sangia_scieco'@'%';
 GRANT SELECT, INSERT, UPDATE ON sangia_ecosystem.researchers TO 'sangia_scieco'@'%';
 GRANT SELECT, INSERT, UPDATE ON sangia_ecosystem.publications TO 'sangia_scieco'@'%';

@@ -122,7 +122,7 @@ Retrieve citation data for a single article from four independent sources simult
 
 ---
 
-## Usage in Sangia Scieco
+## Usage in Sangia Sciecola
 
 ### 1. Article Detail Page
 
