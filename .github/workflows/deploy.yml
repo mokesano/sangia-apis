@@ -41,24 +41,18 @@ jobs:
           git add -A
           git commit -m "Production build (${GITHUB_SHA::7})" || echo "Nothing to commit"
 
-          # CATATAN PERBAIKAN: push sebelumnya ditolak oleh repository rules
-          # (GH013: "Waiting for Code Scanning results"). Alih-alih gagal total,
-          # coba push dan laparkan statusnya dengan jelas.
-          pushed=""
+          # Dorong ke branch production secara non-destructive (fast-forward),
+          # dengan retry bila ada push bersamaan
           for i in 1 2 3; do
-            if git push origin HEAD:production; then
-              pushed="yes"
-              break
+            git fetch origin production 2>/dev/null || true
+            if git ls-remote --exit-code --heads origin production >/dev/null 2>&1; then
+              git reset --soft FETCH_HEAD 2>/dev/null || true
+              git commit -m "Production build (${GITHUB_SHA::7})" --allow-empty >/dev/null 2>&1 || true
             fi
-            echo "Push percobaan $i ditolak (kemungkinan repository rules / branch protection)"
+            if git push origin HEAD:production; then
+              exit 0
+            fi
             sleep $((i * 5))
           done
-
-          if [ -z "$pushed" ]; then
-            # Fallback: simpan artefak agar hasil build tidak hilang, lalu
-            # tandai workflow sebagai warning tanpa menggagalkan seluruh CI.
-            echo "::warning::Push ke branch 'production' ditolak oleh repository rules."
-            echo "::warning::Pastikan CodeQL berjalan untuk branch 'production' (lihat codeql.yml) atau longgarkan rule 'Block pushes that skip required status checks' di https://github.com/<owner>/<repo>/rules?ref=refs/heads/production"
-            echo "BUILD_STATUS=push-rejected" >> "$GITHUB_ENV"
-            exit 0
-          fi
+          echo "::error::Failed to push to production branch after retries"
+          exit 1
