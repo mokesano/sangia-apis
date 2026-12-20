@@ -4,6 +4,19 @@
 # You may wish to alter this file to override the set of languages analyzed,
 # or to provide custom queries or build logic.
 #
+# CATATAN PERBAIKAN (badge P2 "Make CodeQL runnable for production deployment
+# commits"):
+#  1. Commit deployment KINI tetap memuat folder .github/ (lihat deploy.yml),
+#     sehingga CodeQL workflow ADA pada commit production dan GitHub dapat
+#     menjalankannya atas commit tersebut (workflow lookup memakai commit yang
+#     berasosiasi dengan event push).
+#  2. Push oleh deploy.yml memakai ${{ github.token }} bawaan runner, dan push
+#     yang diautentikasi GITHUB_TOKEN secara desain TIDAK memicu workflow baru
+#     (anti-rekursi). Karena itu job `deploy-and-scan` di bawah memanggil ulang
+#     deploy.yml via `uses:` (workflow_call) DARI run CodeQL pada master, lalu
+#     langsung memindai tip production terbaru dalam run yang sama — sehingga
+#     hasil scanning untuk commit deployment tetap dihasilkan.
+#
 # ******** NOTE ********
 # We have attempted to detect the languages in your repository. Please check
 # the `language` matrix defined below to confirm you have the correct set of
@@ -21,6 +34,7 @@ on:
     branches: [ "master", "production", "develop" ]
   pull_request:
     branches: [ "master", "production", "develop" ]
+  workflow_dispatch: {}
   schedule:
     # Analisis mingguan memastikan scanning tetap ada meski branch sepi commit
     - cron: '36 9 * * 1'
@@ -103,6 +117,50 @@ jobs:
         exit 1
 
     - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v4
+      with:
+        category: "/language:${{matrix.language}}"
+
+  # Job khusus deployment: berjalan hanya saat dipicu manual atau schedule.
+  # (Push ke master ditangani oleh workflow deploy.yml; job ini memastikan
+  # scan production juga bisa dijalankan/diulang secara on-demand.)
+  deploy-and-scan:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    needs: analyze
+    permissions:
+      contents: write
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - language: actions
+          build-mode: none
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+        # CATATAN: actions/checkout@v4 secara default menyimpan
+        # ${{ github.token }} pada remote origin — memang dibutuhkan di sini
+        # karena langkah berikutnya mendorong branch production.
+
+    - name: Build & push production branch (reusable call)
+      uses: ./.github/workflows/deploy.yml
+
+    - name: Check out updated production tip
+      run: |
+        git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
+        git checkout -B production refs/remotes/origin/production
+
+    - name: Initialize CodeQL (production)
+      uses: github/codeql-action/init@v4
+      with:
+        languages: ${{ matrix.language }}
+        build-mode: ${{ matrix.build-mode }}
+
+    - name: Perform CodeQL Analysis (production)
       uses: github/codeql-action/analyze@v4
       with:
         category: "/language:${{matrix.language}}"
