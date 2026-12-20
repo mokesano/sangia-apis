@@ -45,6 +45,9 @@ jobs:
         include:
         - language: actions
           build-mode: none
+        # Repository ini adalah proyek PHP, namun CodeQL tidak mendukung bahasa
+        # PHP secara native. Tambahkan bahasa lain bila diperlukan (mis. python
+        # untuk tools/skrip, atau javascript-typescript bila ada kode JS).
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'
         # Use `c-cpp` to analyze code written in C, C++ or both
         # Use 'java-kotlin' to analyze code written in Java, Kotlin or both

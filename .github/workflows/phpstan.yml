@@ -39,8 +39,13 @@ jobs:
           tools: phpstan
           ini-values: memory_limit=-1
 
+      - name: Install dependencies (autoload untuk analisis)
+        run: composer install --no-progress --prefer-dist --optimize-autoloader
+
       - name: Run PHPStan (Level 0)
         # LEVEL 0 SANGAT PENTING untuk mendeteksi basic fatal errors.
         # Format github akan membuat anotasi langsung pada tab 'Commit' atau 'Pull Request'.
-        run: phpstan analyse classes --level 0 --error-format=github
+        # Direktori `classes` sudah tidak ada; gunakan struktur proyek saat ini
+        # (src, gateway, core) agar analisis berjalan normal kembali.
+        run: phpstan analyse src gateway core tools --level 0 --error-format=github
         continue-on-error: true

@@ -27,10 +27,32 @@ jobs:
           rm -rf .github/ tests/
           rm -f .gitattributes .gitignore .gitkeep phpunit.xml phpunit.xml.dist
 
+      # CATATAN PERBAIKAN: langkah lama melakukan `git push --force origin HEAD:production`
+      # dari commit di branch master, yang justru MENIMPA (overwrite) seluruh isi
+      # branch production dengan isi master. Sekarang hasil build dev-purge di-
+      # orphan-kan menjadi commit baru sehingga riwayat branch production tetap utuh.
       - name: Push to Production Branch
         run: |
           git config user.name "GitHub Action"
           git config user.email "action@github.com"
+
+          # Buat commit orphan yang hanya berisi hasil build produksi
+          git checkout --orphan production-build
           git add -A
-          git commit -m "Production build" || echo "No changes"
-          git push --force origin HEAD:production
+          git commit -m "Production build (${GITHUB_SHA::7})" || echo "Nothing to commit"
+
+          # Dorong ke branch production secara non-destructive (fast-forward),
+          # dengan retry bila ada push bersamaan
+          for i in 1 2 3; do
+            git fetch origin production 2>/dev/null || true
+            if git ls-remote --exit-code --heads origin production >/dev/null 2>&1; then
+              git reset --soft FETCH_HEAD 2>/dev/null || true
+              git commit -m "Production build (${GITHUB_SHA::7})" --allow-empty >/dev/null 2>&1 || true
+            fi
+            if git push origin HEAD:production; then
+              exit 0
+            fi
+            sleep $((i * 5))
+          done
+          echo "::error::Failed to push to production branch after retries"
+          exit 1

@@ -21,7 +21,11 @@ name: Release Otomatis (Semantic Release)
 # Jalankan workflow ketika ada push ke branch utama (rilis) dan develop (hanya untuk memicu CI tanpa rilis)
 on:
   push:
-    branches: [ "master, develop, production" ]
+    # CATATAN: daftar branch harus ditulis sebagai YAML list terpisah.
+    # Penulisan lama ["master, develop, production"] hanya menghasilkan
+    # satu pola literal "master, develop, production" yang tidak pernah
+    # cocok dengan branch mana pun, sehingga workflow ini tidak pernah jalan.
+    branches: [ "master", "develop", "production" ]
 
 # Izin yang diperlukan untuk membuat release dan tag
 permissions:
