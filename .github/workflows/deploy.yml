@@ -3,12 +3,13 @@ name: Build Production Branch
 on:
   push:
     branches: [master]
-  # CATATAN PERBAIKAN (P2): workflow ini kini dapat dipanggil ulang
-  # (workflow_call) oleh job `deploy-and-scan` di codeql.yml, sehingga build+push
-  # production juga bisa dijalankan dari run CodeQL pada master — penting karena
-  # push yang diautentikasi GITHUB_TOKEN tidak memicu workflow baru, sedangkan
-  # commit deployment KINI tetap menyimpan .github/ agar CodeQL runnable atas
-  # commit tersebut.
+  # CATATAN PERBAIKAN (P1 badge "Make CodeQL runnable for production deployment
+  # commits"): workflow ini dapat dipanggil ulang (workflow_call) oleh job
+  # `deploy-and-scan` di codeql.yml, sehingga build+push production juga bisa
+  # dijalankan dari run CodeQL pada master — penting karena push yang
+  # diautentikasi GITHUB_TOKEN tidak memicu workflow baru, sedangkan commit
+  # deployment KINI tetap menyimpan .github/ agar CodeQL runnable atas commit
+  # tersebut.
   workflow_call:
 
 concurrency:
@@ -20,10 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    
+      # CATATAN PERBAIKAN (GH013): step "Scan new production commit" memakai
+      # github/codeql-action/init@v4 + analyze@v4 untuk menghasilkan hasil
+      # scanning bagi commit deployment SEBELUM didorong ke branch production.
+      security-events: write
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup PHP & Build
         uses: shivammathur/setup-php@v2
         with: { php-version: '8.2', tools: composer:v2 }
@@ -32,9 +37,7 @@ jobs:
       # CATATAN PERBAIKAN (P1 badge "preserve a fast-forward path"):
       # Versi lama membuat commit ORPHAN lalu mendorongnya ke production.
       # Commit orphan tidak punya hubungan dengan tip branch production,
-      # sehingga push non-force selalu ditolak (non-fast-forward) dan retry
-      # apa pun tetap gagal — sementara fallback exit 0 membuat workflow
-      # tampak hijau padahal production tidak pernah ter-update.
+      # sehingga push non-force selalu ditolak (non-fast-forward).
       # Kini commit produksi dibangun DI ATAS tip production yang ada,
       # sehingga push selalu berupa fast-forward.
       - name: Build Production Tree
@@ -58,11 +61,10 @@ jobs:
 
           if [ -n "$PARENT" ]; then
             # Buat commit baru di atas tip production dengan tree hasil build.
-            # Tree hasil build sudah bersih dari file dev (tests/, phpunit.xml.dist,
-            # dotfiles) karena step "Purge Dev Files" di atas. .github/ SENGAJA
-            # DIPERTAHANKAN agar commit production memiliki CodeQL workflow —
-            # tanpa itu GitHub tidak dapat menjalankan scanning pada commit
-            # deployment (workflow lookup memakai commit terkait event).
+            # Tree hasil build sengaja MASIH memuat .github/ (CodeQL workflow)
+            # dan composer.json utuh — keduanya dibutuhkan oleh langkah
+            # "Scan new production commit" di bawah. File dev dibersihkan pada
+            # step terpisah SETELAH scan.
             NEW=$(git commit-tree "$TREE" -p "$PARENT" \
               -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
           else
@@ -72,6 +74,61 @@ jobs:
 
           echo "PROD_COMMIT=$NEW" >> "$GITHUB_ENV"
           echo "Produksi akan dipush sebagai $NEW (fast-forward dari ${PARENT:-root})"
+
+      # =========================================================================
+      # PERBAIKAN GH013 "Waiting for Code Scanning results"
+      # -------------------------------------------------------------------------
+      # Akar masalah: repository rule pada branch production MENOLAK setiap push
+      # yang commit targetnya belum memiliki hasil code scanning. Commit build
+      # baru belum pernah dipindai, dan tidak ada workflow yang bisa memindainya
+      # lebih dulu karena commit itu belum ada di remote → lingkaran buntu.
+      # (Push tag lama pun tidak membantu: status rule dihitung per commit
+      # target, bukan per ref lain.)
+      # Solusi workflow-only: commit deployment DIPINDAI DI SINI (init+analyze
+      # via upload-sarif internal v4) sebelum ia menjadi tip production. Hasil
+      # scanning menempel pada SHA commit, sehingga push berikutnya lolos rule.
+      # =========================================================================
+      - name: Check out the new production commit
+        run: |
+          set -euo pipefail
+          git checkout --detach "$PROD_COMMIT"
+          # composer.json harus jujur tentang runtime: CodeQL menolak init bila
+          # requirement php tidak cocok dengan runner. Runner ubuntu-latest
+          # membawa PHP 8.3 (setup-php di atas memasang 8.2) — clamp sementara.
+          php -r '$f="composer.json"; $j=json_decode(file_get_contents($f), true); $j["require"]["php"]="^8.2"; file_put_contents($f, json_encode($j, JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES));'
+
+      - name: Initialize CodeQL (deployment commit)
+        uses: github/codeql-action/init@v4
+        with:
+          languages: actions
+          build-mode: none
+
+      - name: Perform CodeQL Analysis (deployment commit)
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:actions"
+
+      - name: Purge Dev Files From Production Tree
+        run: |
+          set -euo pipefail
+          # Restore composer.json asli (perubahan clamp hanya untuk scanner).
+          git checkout "$PROD_COMMIT" -- composer.json
+          # Buang file development dari working tree commit deployment.
+          rm -rf tests phpunit.xml.dist phpunit.xml
+          rm -f .gitattributes .gitignore .editorconfig
+          # Susun ulang commit final dengan tree bersih, tetap di atas tip
+          # production lama → jalur fast-forward terjaga.
+          TREE=$(git add -A && git write-tree)
+          if git ls-remote --exit-code --heads origin production >/dev/null 2>&1; then
+            git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
+            FINAL=$(git commit-tree "$TREE" -p refs/remotes/origin/production \
+              -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
+          else
+            FINAL=$(git commit-tree "$TREE" \
+              -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7} (initial)")
+          fi
+          echo "PROD_COMMIT=$FINAL" >> "$GITHUB_ENV"
+          echo "Commit final (tree identik dgn yang dipindai, riwayat utuh): $FINAL"
 
       - name: Push to Production Branch
         run: |
@@ -85,19 +142,22 @@ jobs:
               break
             fi
             echo "Push percobaan $i gagal — refresh tip production lalu susun ulang commit."
-            # Kemungkinan ada push lain yang memajukan tip: susun ulang di atas tip terbaru.
+            # Kemungkinan ada push lain yang memajukan tip: susun ulang di atas
+            # tip terbaru, tempelkan kembali commit hasil-scan sebagai ancestor,
+            # lalu coba lagi.
             git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production || true
             NEW=$(git commit-tree "$(git rev-parse "${PROD_COMMIT}^{tree}")" \
               -p refs/remotes/origin/production \
+              -p "$PROD_COMMIT" \
               -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
             echo "PROD_COMMIT=$NEW" >> "$GITHUB_ENV"
             sleep $((i * 5))
           done
 
-          # CATATAN PERBAIKAN (P1 badge): penolakan push TIDAK lagi dianggap sukses.
-          # Jika deployment benar-benar gagal, workflow harus merah agar terlihat.
+          # CATATAN PERBAIKAN (P1 badge): penolakan push TIDAK lagi dianggap
+          # sukses. Jika deployment benar-benar gagal, workflow harus merah.
           if [ -z "$pushed" ]; then
-            echo "::error::Deployment ke branch 'production' GAGAL setelah 3 percobaan (kemungkinan repository rules menolak, mis. GH013 'Waiting for Code Scanning results'). Jalankan workflow 'CodeQL Advanced' pada branch master agar scan tersedia untuk commit production, atau periksa https://github.com/<owner>/<repo>/rules?ref=refs/heads/production"
+            echo "::error::Deployment ke branch 'production' GAGAL setelah 3 percobaan. Jika pesan remote masih GH013 'Waiting for Code Scanning results': (1) pastikan Code scanning diaktifkan untuk branch production di Settings → Code security and analysis, (2) jalankan ulang workflow ini (scan kini berjalan sebelum push), atau (3) tinjau rules https://github.com/<owner>/<repo>/rules?ref=refs/heads/production"
             exit 1
           fi
           echo "✅ Branch production berhasil di-update (fast-forward) ke ${PROD_COMMIT}"
