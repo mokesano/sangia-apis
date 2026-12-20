@@ -125,18 +125,15 @@ jobs:
   # (Push ke master ditangani oleh workflow deploy.yml; job ini memastikan
   # scan production juga bisa dijalankan/diulang secara on-demand.)
   deploy-and-scan:
+    # PERBAIKAN: `runs-on` adalah properti WAJIB setiap job (penyebab error
+    # "Required property is missing: runs-on" pada baris ini).
+    runs-on: ubuntu-latest
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     needs: analyze
     permissions:
       contents: write
       security-events: write
       actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - language: actions
-          build-mode: none
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -157,10 +154,13 @@ jobs:
     - name: Initialize CodeQL (production)
       uses: github/codeql-action/init@v4
       with:
-        languages: ${{ matrix.language }}
-        build-mode: ${{ matrix.build-mode }}
+        # CATATAN PERBAIKAN: job ini tidak lagi memakai matrix, jadi bahasa
+        # ditulis eksplisit (sebelumnya `${{ matrix.language }}` selalu kosong
+        # di sini dan membuat init/analyze gagal).
+        languages: actions
+        build-mode: none
 
     - name: Perform CodeQL Analysis (production)
       uses: github/codeql-action/analyze@v4
       with:
-        category: "/language:${{matrix.language}}"
+        category: "/language:actions"
