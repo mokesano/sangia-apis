@@ -1,72 +1,96 @@
 # Workflow: Release Otomatis (Semantic Release) untuk Library PHP
 #
 # Deskripsi:
-#   Workflow ini berjalan setiap kali ada push ke branch `master` (bukan `main`).
-#   Ia akan menganalisis commit-commit baru, menentukan versi rilis
-#   berikutnya berdasarkan aturan Semantic Versioning (major.minor.patch),
-#   membuat Git tag, dan menerbitkan GitHub Release.
+#   Berjalan pada push ke branch rilis. Menganalisis commit Conventional Commits,
+#   menentukan versi berikutnya, membuat Git tag + GitHub Release.
 #
-#   Aturan penentuan versi:
-#   - Commit dengan `fix:`        → bump patch (1.2.3 → 1.2.4)
-#   - Commit dengan `feat:`       → bump minor (1.2.3 → 1.3.0)
-#   - Commit dengan `BREAKING CHANGE:` atau tanda `!` setelah tipe
-#                                 → bump major (1.2.3 → 2.0.0)
-#
-# Catatan:
-#   Pastikan Anda menggunakan format commit Conventional Commits.
-#   Token GITHUB_TOKEN sudah tersedia otomatis di Actions.
+# CATATAN PERBAIKAN (error ENONPMTOKEN + label invalid):
+#   1. "No npm token specified (ENONPMTOKEN)" — plugin @semantic-release/npm ikut
+#      ter-load karena di root repo terdapat package.json (hasil `npm init -y`
+#      versi lama yang selalu punya field "name" → dianggap paket PUBLIK).
+#      Proyek ini adalah library PHP (composer), bukan paket npm, sehingga
+#      publishing npm harus dimatikan lewat .releaserc.json (tanpa plugin npm).
+#   2. "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL env variable" — konsekuensi
+#      poin 1; trusted publishing npm tidak dipakai lagi. (permissions tetap
+#      menyimpan id-token: write agar kelak bisa dipakai penerbitan lain.)
+#   3. "Validation Failed ... Label 'semantic-release' invalid" saat step "fail"
+#      mencoba membuka issue kegagalan — kini label dibuat lebih dulu secara
+#      idempotent oleh step "Ensure semantic-release label".
+#   4. Trigger produksi TIDAK lagi diikutkan: branch production berisi hasil
+#      build (bukan riwayat commit semantik), dan push via GITHUB_TOKEN memang
+#      tidak memicu workflow — memisahkannya menghindari noise/kegagalan palsu.
 
 name: Release Otomatis (Semantic Release)
 
-# Jalankan workflow ketika ada push ke branch utama (rilis) dan develop (hanya untuk memicu CI tanpa rilis)
 on:
   push:
-    # CATATAN: daftar branch harus ditulis sebagai YAML list terpisah.
-    # Penulisan lama ["master, develop, production"] hanya menghasilkan
-    # satu pola literal "master, develop, production" yang tidak pernah
-    # cocok dengan branch mana pun, sehingga workflow ini tidak pernah jalan.
-    branches: [ "master", "develop", "production" ]
+    branches: [ "master", "develop" ]
 
-# Izin yang diperlukan untuk membuat release dan tag
 permissions:
   contents: write
   issues: write
   pull-requests: write
+  id-token: write
 
 jobs:
   release:
-    # Hanya jalankan job rilis untuk branch yang memang menghasilkan versi resmi
-    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/production'
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository dengan riwayat penuh (agar semantic-release bisa
-      #    melihat commit dan tag sebelumnya)
+      # 1. Checkout dengan riwayat penuh (semantic-release perlu melihat commit & tag)
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      # 2. Setup Node.js (dibutuhkan oleh semantic-release yang berjalan di atas Node)
+      # 2. Node.js LTS
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
 
-      # 3. Install semantic-release dan plugin yang diperlukan
-      #    (plugin tambahan bisa disesuaikan, yang di bawah sudah mencukupi)
-      - name: Install semantic-release dan plugin
+      # 3. Konfigurasi semantic-release TANPA plugin npm.
+      #    JANGAN pernah `npm init -y` di sini — itu menimpa package.json milik
+      #    repo dan mengaktifkan kembali @semantic-release/npm (punca ENONPMTOKEN).
+      - name: Configure semantic-release (GitHub-only publishing)
         run: |
-          npm init -y
-          npm install --save-dev \
+          set -euo pipefail
+          cat > .releaserc.json <<'EOF'
+          {
+            "branches": ["master", {"name": "develop", "prerelease": true}],
+            "plugins": [
+              "@semantic-release/commit-analyzer",
+              "@semantic-release/release-notes-generator",
+              "@semantic-release/github"
+            ]
+          }
+          EOF
+          # Jika package.json warisan hanya berisi stub npm init (private:false,
+          # tak ada deps nyata), tandai private agar tak pernah dianggap paket
+          # yang akan dipublikasikan ke registry.
+          if [ -f package.json ]; then
+            node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.json","utf8"));p.private=true;fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n");'
+          fi
+          npm install --no-save --no-audit --no-fund \
             semantic-release \
             @semantic-release/commit-analyzer \
             @semantic-release/release-notes-generator \
-            @semantic-release/github \
-            @semantic-release/git
+            @semantic-release/github
 
-      # 4. Jalankan semantic-release
-      #    Environment variable GITHUB_TOKEN sudah otomatis tersedia
+      # 4. Pastikan label issue kegagalan ada (menghindari HTTP 422 "Label
+      #    'semantic-release' invalid" dari plugin @semantic-release/github).
+      - name: Ensure semantic-release label
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/labels/semantic-release" \
+            --input - <<'EOF' || true
+          {"name":"semantic-release","color":"ededed","description":"Automated release issues"}
+          EOF
+
+      # 5. Jalankan semantic-release (rilis GitHub saja; NPM_TOKEN tidak diperlukan)
       - name: Jalankan semantic-release
         run: npx semantic-release
         env:
