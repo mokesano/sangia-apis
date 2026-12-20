@@ -34,7 +34,10 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.1'
+          # composer.json mensyaratkan php >=8.2; runner default (8.1) membuat
+          # "composer install" gagal: "Your lock file does not contain a
+          # compatible set of packages".
+          php-version: '8.2'
           coverage: none
           tools: phpstan
           ini-values: memory_limit=-1

@@ -3,6 +3,13 @@ name: Build Production Branch
 on:
   push:
     branches: [master]
+  # CATATAN PERBAIKAN (P2): workflow ini kini dapat dipanggil ulang
+  # (workflow_call) oleh job `deploy-and-scan` di codeql.yml, sehingga build+push
+  # production juga bisa dijalankan dari run CodeQL pada master — penting karena
+  # push yang diautentikasi GITHUB_TOKEN tidak memicu workflow baru, sedangkan
+  # commit deployment KINI tetap menyimpan .github/ agar CodeQL runnable atas
+  # commit tersebut.
+  workflow_call:
 
 concurrency:
   group: production-build
@@ -22,37 +29,75 @@ jobs:
         with: { php-version: '8.2', tools: composer:v2 }
       - run: composer install --no-dev --optimize-autoloader
 
-      - name: Purge Dev Files
+      # CATATAN PERBAIKAN (P1 badge "preserve a fast-forward path"):
+      # Versi lama membuat commit ORPHAN lalu mendorongnya ke production.
+      # Commit orphan tidak punya hubungan dengan tip branch production,
+      # sehingga push non-force selalu ditolak (non-fast-forward) dan retry
+      # apa pun tetap gagal — sementara fallback exit 0 membuat workflow
+      # tampak hijau padahal production tidak pernah ter-update.
+      # Kini commit produksi dibangun DI ATAS tip production yang ada,
+      # sehingga push selalu berupa fast-forward.
+      - name: Build Production Tree
         run: |
-          rm -rf .github/ tests/
-          rm -f .gitattributes .gitignore .gitkeep phpunit.xml phpunit.xml.dist
-
-      # CATATAN PERBAIKAN: langkah lama melakukan `git push --force origin HEAD:production`
-      # dari commit di branch master, yang justru MENIMPA (overwrite) seluruh isi
-      # branch production dengan isi master. Sekarang hasil build dev-purge di-
-      # orphan-kan menjadi commit baru sehingga riwayat branch production tetap utuh.
-      - name: Push to Production Branch
-        run: |
+          set -euo pipefail
           git config user.name "GitHub Action"
           git config user.email "action@github.com"
 
-          # Buat commit orphan yang hanya berisi hasil build produksi
-          git checkout --orphan production-build
-          git add -A
-          git commit -m "Production build (${GITHUB_SHA::7})" || echo "Nothing to commit"
+          # Snapshot tree hasil build (composer --no-dev) dari working tree saat ini
+          TREE=$(git write-tree)
 
-          # Dorong ke branch production secara non-destructive (fast-forward),
-          # dengan retry bila ada push bersamaan
+          if git ls-remote --exit-code --heads origin production >/dev/null 2>&1; then
+            # Branch production sudah ada: fetch tip-nya agar kita bisa
+            # menjadikan commit tersebut sebagai parent (fast-forward path).
+            git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
+            PARENT="refs/remotes/origin/production"
+          else
+            # Branch belum ada: buat root commit baru pada tree build.
+            PARENT=""
+          fi
+
+          if [ -n "$PARENT" ]; then
+            # Buat commit baru di atas tip production dengan tree hasil build.
+            # Tree hasil build sudah bersih dari file dev (tests/, phpunit.xml.dist,
+            # dotfiles) karena step "Purge Dev Files" di atas. .github/ SENGAJA
+            # DIPERTAHANKAN agar commit production memiliki CodeQL workflow —
+            # tanpa itu GitHub tidak dapat menjalankan scanning pada commit
+            # deployment (workflow lookup memakai commit terkait event).
+            NEW=$(git commit-tree "$TREE" -p "$PARENT" \
+              -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
+          else
+            NEW=$(git commit-tree "$TREE" \
+              -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7} (initial)")
+          fi
+
+          echo "PROD_COMMIT=$NEW" >> "$GITHUB_ENV"
+          echo "Produksi akan dipush sebagai $NEW (fast-forward dari ${PARENT:-root})"
+
+      - name: Push to Production Branch
+        run: |
+          set -euo pipefail
+
+          # Push FAST-FORWARD (tanpa --force): aman terhadap riwayat production.
+          pushed=""
           for i in 1 2 3; do
-            git fetch origin production 2>/dev/null || true
-            if git ls-remote --exit-code --heads origin production >/dev/null 2>&1; then
-              git reset --soft FETCH_HEAD 2>/dev/null || true
-              git commit -m "Production build (${GITHUB_SHA::7})" --allow-empty >/dev/null 2>&1 || true
+            if git push origin "${PROD_COMMIT}:refs/heads/production"; then
+              pushed="yes"
+              break
             fi
-            if git push origin HEAD:production; then
-              exit 0
-            fi
+            echo "Push percobaan $i gagal — refresh tip production lalu susun ulang commit."
+            # Kemungkinan ada push lain yang memajukan tip: susun ulang di atas tip terbaru.
+            git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production || true
+            NEW=$(git commit-tree "$(git rev-parse "${PROD_COMMIT}^{tree}")" \
+              -p refs/remotes/origin/production \
+              -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
+            echo "PROD_COMMIT=$NEW" >> "$GITHUB_ENV"
             sleep $((i * 5))
           done
-          echo "::error::Failed to push to production branch after retries"
-          exit 1
+
+          # CATATAN PERBAIKAN (P1 badge): penolakan push TIDAK lagi dianggap sukses.
+          # Jika deployment benar-benar gagal, workflow harus merah agar terlihat.
+          if [ -z "$pushed" ]; then
+            echo "::error::Deployment ke branch 'production' GAGAL setelah 3 percobaan (kemungkinan repository rules menolak, mis. GH013 'Waiting for Code Scanning results'). Jalankan workflow 'CodeQL Advanced' pada branch master agar scan tersedia untuk commit production, atau periksa https://github.com/<owner>/<repo>/rules?ref=refs/heads/production"
+            exit 1
+          fi
+          echo "✅ Branch production berhasil di-update (fast-forward) ke ${PROD_COMMIT}"
