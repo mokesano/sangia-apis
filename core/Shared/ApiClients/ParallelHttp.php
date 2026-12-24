@@ -10,10 +10,20 @@ namespace Sangia\Core\Shared\ApiClients;
  * lama satu putaran ≈ panggilan terlama, bukan jumlah semuanya.
  *
  * Tidak ada cache: hasil langsung dikembalikan ke pemanggil.
+ *
+ * OpenAlex (sejak 13 Feb 2026) mewajibkan API key: setiap URL OpenAlex memakai openAlexAuth()
+ * (.env OPENALEX_API_KEY). Kode HTTP setiap permintaan terakhir tersimpan di $lastCodes dan
+ * header Retry-After di $lastRetryAfter, supaya modul bisa meneruskan alasan kegagalan
+ * (429 jatah habis, 401/403 kunci ditolak, 0 tidak terjangkau) alih-alih "502" umum.
  */
 final class ParallelHttp
 {
     public const USER_AGENT = 'Sangia-API-Engine/1.0 (mailto:api@sangia.org)';
+
+    /** @var array<string,int> kode HTTP per kunci dari panggilan getRaw()/getJson() terakhir (0 = jaringan/waktu habis) */
+    public static array $lastCodes = [];
+    /** @var array<string,int> detik dari header Retry-After per kunci (bila dikirim sumber) */
+    public static array $lastRetryAfter = [];
 
     /**
      * @param array<string, array{url:string, headers?:list<string>, timeout?:int}> $requests kunci bebas
@@ -40,6 +50,8 @@ final class ParallelHttp
     public static function getRaw(array $requests, int $concurrency = 8, int $timeout = 20): array
     {
         $out = array_fill_keys(array_keys($requests), null);
+        self::$lastCodes = array_fill_keys(array_keys($requests), 0);
+        self::$lastRetryAfter = [];
         if ($requests === []) {
             return $out;
         }
@@ -55,6 +67,16 @@ final class ParallelHttp
             unset($queue[$key]);
             $ch = curl_init($req['url']);
             curl_setopt_array($ch, [
+                CURLOPT_HEADERFUNCTION => static function ($ch, string $line) use ($key): int {
+                    if (stripos($line, 'retry-after:') === 0) {
+                        $v = trim(substr($line, 12));
+                        $s = ctype_digit($v) ? (int) $v : max(0, (int) strtotime($v) - time());
+                        if ($s > 0) {
+                            ParallelHttp::$lastRetryAfter[(string) $key] = $s;
+                        }
+                    }
+                    return strlen($line);
+                },
                 CURLOPT_RETURNTRANSFER => true,
                 CURLOPT_TIMEOUT        => (int) ($req['timeout'] ?? $timeout),
                 CURLOPT_CONNECTTIMEOUT => 5,
@@ -83,10 +105,11 @@ final class ParallelHttp
                 $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $body = curl_multi_getcontent($ch);
                 if ($key !== null) {
+                    self::$lastCodes[$key] = $info['result'] === CURLE_OK ? $code : 0;
                     if ($info['result'] === CURLE_OK && $code >= 200 && $code < 300 && is_string($body) && $body !== '') {
                         $out[$key] = $body;
                     } else {
-                        error_log(sprintf('[ParallelHttp] %s HTTP %d %s', (string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL), $code, curl_error($ch)));
+                        error_log(sprintf('[ParallelHttp] %s HTTP %d %s', self::redact((string) curl_getinfo($ch, CURLINFO_EFFECTIVE_URL)), $code, curl_error($ch)));
                     }
                 }
                 unset($active[$id]);
@@ -114,10 +137,51 @@ final class ParallelHttp
         return $mail ? 'Sangia-API-Engine/1.0 (mailto:' . $mail . ')' : self::USER_AGENT;
     }
 
-    /** Parameter mailto untuk OpenAlex (polite pool). */
+    /**
+     * Parameter autentikasi OpenAlex untuk query string: api_key=… (OPENALEX_API_KEY).
+     * Tanpa kunci jatahnya sangat kecil (OpenAlex sejak 13 Feb 2026); mailto hanya cadangan
+     * agar permintaan tetap sah — OpenAlex tidak lagi memakainya untuk "polite pool".
+     */
+    public static function openAlexAuth(): string
+    {
+        $key = trim((string) \Sangia\Api\Config\Config::get('OPENALEX_API_KEY', ''));
+        if ($key !== '') {
+            return 'api_key=' . rawurlencode($key);
+        }
+        return 'mailto=' . urlencode((string) \Sangia\Api\Config\Config::get('OPENALEX_MAILTO', 'api@sangia.org'));
+    }
+
+    /** Nama lama; sekarang sama dengan openAlexAuth(). */
     public static function openAlexMailto(): string
     {
-        return 'mailto=' . urlencode((string) \Sangia\Api\Config\Config::get('OPENALEX_MAILTO', 'api@sangia.org'));
+        return self::openAlexAuth();
+    }
+
+    /**
+     * Galat yang jelas untuk sumber hulu yang gagal (bukan selalu 502).
+     *   429 → 429 (jatah harian/batas laju habis), 401/403 → 502 (kunci ditolak),
+     *   0 → 504 (tidak terjangkau/waktu habis), lainnya → 502.
+     */
+    public static function upstreamError(string $source, string $key): array
+    {
+        $code = self::$lastCodes[$key] ?? 0;
+        $retry = self::$lastRetryAfter[$key] ?? null;
+        [$status, $msg] = match (true) {
+            $code === 429 => [429, "$source rate limit or daily budget exceeded (HTTP 429)"],
+            $code === 401 || $code === 403 => [502, "$source rejected the API key (HTTP $code) — check OPENALEX_API_KEY"],
+            $code === 0 => [504, "$source could not be reached (timeout or network error)"],
+            default => [502, "$source answered HTTP $code"],
+        };
+        return array_filter([
+            'status' => 'error', 'code' => $status, 'message' => $msg,
+            'upstream' => $source, 'upstream_status' => $code, 'retry_after' => $retry,
+        ], static fn ($v) => $v !== null);
+    }
+
+    /** Sembunyikan api_key di URL sebelum ditulis ke log. */
+    public static function redact(string $url): string
+    {
+        return (string) preg_replace('/([?&]api_key=)[^&]+/i', '$1***', $url);
     }
 
     /** DOI baku: huruf kecil, tanpa awalan https://doi.org/ atau doi:. '' bila bukan DOI. */

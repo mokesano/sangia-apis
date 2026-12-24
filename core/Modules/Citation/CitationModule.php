@@ -58,7 +58,7 @@ class CitationModule
         $oaPage = $all ? 200 : $limit;
         $s2Page = $all ? 1000 : $limit;
         $deadline = microtime(true) + self::FULL_BUDGET;
-        $mailto = ParallelHttp::openAlexMailto();
+        $mailto = ParallelHttp::openAlexAuth();
         $s2Key  = (string) Config::get('SEMANTIC_SCHOLAR_API_KEY', '');
         $s2H    = $s2Key !== '' ? ["x-api-key: $s2Key"] : [];
         $pmKey  = (string) Config::get('PUBMED_API_KEY', '');

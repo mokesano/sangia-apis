@@ -5,7 +5,7 @@ namespace Sangia\Core\Shared\ApiClients;
 
 /**
  * OpenAlex API client — open scholarly graph covering 250M+ works.
- * No API key required. Set OPENALEX_MAILTO in .env for polite pool.
+ * API key wajib sejak 13 Feb 2026: set OPENALEX_API_KEY di .env (lihat ParallelHttp::openAlexAuth()).
  * Docs: https://docs.openalex.org
  */
 class OpenAlexClient extends HttpClient
@@ -15,8 +15,7 @@ class OpenAlexClient extends HttpClient
 
     public function __construct()
     {
-        $mailto = $this->cfg('OPENALEX_MAILTO', 'api@sangia.org');
-        $this->mailtoParam = 'mailto=' . urlencode($mailto);
+        $this->mailtoParam = ParallelHttp::openAlexAuth();
     }
 
     /**

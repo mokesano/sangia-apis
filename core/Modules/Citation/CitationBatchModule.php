@@ -60,7 +60,7 @@ class CitationBatchModule
         if ($clean === []) {
             return ['status' => 'error', 'code' => 400, 'message' => 'dois must contain 1–' . self::MAX_DOIS . ' valid DOIs (10.xxxx/…)'];
         }
-        $mailto = ParallelHttp::openAlexMailto();
+        $mailto = ParallelHttp::openAlexAuth();
 
         // ── putaran 1 ────────────────────────────────────────────────────────
         $crSelect = $wantRefs ? 'DOI,is-referenced-by-count,reference,references-count' : 'DOI,is-referenced-by-count';
@@ -71,12 +71,19 @@ class CitationBatchModule
                 . '&rows=' . self::MAX_DOIS . '&select=' . $crSelect, 'timeout' => 30],
         ], 2, 30);
 
+        $oaCode = ParallelHttp::$lastCodes['oa'] ?? 0;
+        // OpenAlex menolak karena jatah/kunci: jangan diulang per DOI (menghabiskan jatah lagi), dan
+        // jangan kirim hasil setengah (Crossref saja) — pemanggil mencoba lagi nanti.
+        if (!is_array($r1['oa']) && in_array($oaCode, [401, 403, 429], true)) {
+            return ParallelHttp::upstreamError('OpenAlex', 'oa');
+        }
         // Satu DOI yang tidak diterima sumber (400) menggagalkan seluruh permintaan gabungan:
         // ulangi per DOI, bersamaan, supaya DOI lain tetap terambil.
-        if (!is_array($r1['oa']) || !is_array($r1['cr'])) {
+        $retryOa = !is_array($r1['oa']) && $oaCode === 400;
+        if ($retryOa || !is_array($r1['cr'])) {
             $single = [];
             foreach ($clean as $i => $d) {
-                if (!is_array($r1['oa'])) {
+                if ($retryOa) {
                     $single['oa_' . $i] = ['url' => self::OPENALEX . '/works/' . rawurlencode('https://doi.org/' . $d)
                         . '?select=id,doi,cited_by_count,counts_by_year,referenced_works,title,publication_year&' . $mailto];
                 }
@@ -85,7 +92,7 @@ class CitationBatchModule
                 }
             }
             $rs = ParallelHttp::getJson($single, 8, 20);
-            if (!is_array($r1['oa'])) {
+            if ($retryOa) {
                 $res = [];
                 foreach ($clean as $i => $_) {
                     if (is_array($rs['oa_' . $i] ?? null) && !empty($rs['oa_' . $i]['id'])) $res[] = $rs['oa_' . $i];
@@ -121,7 +128,7 @@ class CitationBatchModule
         }
 
         if ($sources['openalex'] !== 'ok' && $sources['crossref'] !== 'ok') {
-            return ['status' => 'error', 'code' => 502, 'message' => 'OpenAlex and Crossref could not be reached'];
+            return ['status' => 'error', 'code' => 502, 'message' => 'OpenAlex and Crossref could not be reached', 'upstream_status' => $oaCode];
         }
 
         // ── putaran 2 ────────────────────────────────────────────────────────
@@ -249,7 +256,7 @@ class CitationBatchModule
         }
         $pages  = max(1, min(self::MAX_PAGES, $pages));
         $cursor = $cursor !== '' ? $cursor : '*';
-        $mailto = ParallelHttp::openAlexMailto();
+        $mailto = ParallelHttp::openAlexAuth();
         $t0 = microtime(true);
 
         $wid = $openalexId ? CitationModule::oaId($openalexId) : '';
@@ -258,7 +265,10 @@ class CitationBatchModule
             $w = ParallelHttp::getJson(['w' => ['url' => self::OPENALEX . '/works/' . rawurlencode('https://doi.org/' . $doi)
                 . '?select=id,cited_by_count&' . $mailto]], 1, 20)['w'] ?? null;
             if (!is_array($w) || empty($w['id'])) {
-                return ['status' => 'error', 'code' => 404, 'message' => "DOI $doi not found in OpenAlex"];
+                // Hanya 404 yang berarti "tidak dikenal"; 429/401/0 = coba lagi nanti (kursor tetap)
+                return (ParallelHttp::$lastCodes['w'] ?? 0) === 404 || is_array($w)
+                    ? ['status' => 'error', 'code' => 404, 'message' => "DOI $doi not found in OpenAlex"]
+                    : ParallelHttp::upstreamError('OpenAlex', 'w');
             }
             $wid = CitationModule::oaId((string) $w['id']);
             $total = (int) ($w['cited_by_count'] ?? 0);
@@ -270,7 +280,7 @@ class CitationBatchModule
             $r = ParallelHttp::getJson(['p' => ['url' => self::citingUrl($wid, $next, $mailto)]], 1, 25)['p'] ?? null;
             if (!is_array($r)) {
                 if ($p === 0) {
-                    return ['status' => 'error', 'code' => 502, 'message' => 'OpenAlex could not be reached'];
+                    return ParallelHttp::upstreamError('OpenAlex', 'p');
                 }
                 break; // halaman yang sudah terambil tetap dikembalikan; lanjut dari $next nanti
             }

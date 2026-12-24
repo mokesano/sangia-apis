@@ -52,4 +52,11 @@ to resume from.
 |------|---------|-------|
 | 400 | `doi is required` | Missing or invalid `doi` |
 | 404 | `DOI … not found in OpenAlex` | OpenAlex does not know the DOI |
-| 502 | `OpenAlex could not be reached` | First page could not be fetched |
+| 404 | `DOI … not found in OpenAlex` | Only when OpenAlex itself answers 404 |
+| 429 | `OpenAlex rate limit or daily budget exceeded (HTTP 429)` | OpenAlex daily budget used up; `retry_after` (seconds) when OpenAlex sends it. The cursor stays valid — call again later |
+| 502 | `OpenAlex rejected the API key (HTTP 401/403)` | `OPENALEX_API_KEY` missing or invalid |
+| 502 | `OpenAlex answered HTTP …` | Other OpenAlex failure on the first page |
+| 504 | `OpenAlex could not be reached (timeout or network error)` | Network or timeout |
+
+Error bodies include `upstream` and `upstream_status` (OpenAlex's own HTTP code).
+OpenAlex requires an API key since 13 Feb 2026: set `OPENALEX_API_KEY` in `.env`.
