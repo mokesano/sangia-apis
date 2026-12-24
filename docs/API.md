@@ -21,6 +21,8 @@
 | GET | `/api/v1/scopus/author` | API Key | [scopus-author.md](endpoints/scopus-author.md) |
 | GET | `/api/v1/orcid/profile` | API Key | [orcid-profile.md](endpoints/orcid-profile.md) |
 | GET | `/api/v1/citation/doi` | API Key | [citation-doi.md](endpoints/citation-doi.md) |
+| POST | `/api/v1/citation/batch` | API Key | [citation-batch.md](endpoints/citation-batch.md) |
+| GET | `/api/v1/citation/citing` | API Key | [citation-citing.md](endpoints/citation-citing.md) |
 | GET | `/api/v1/journal/metrics` | API Key | [journal-metrics.md](endpoints/journal-metrics.md) |
 | GET | `/api/v1/sinta/score` | API Key | [sinta-score.md](endpoints/sinta-score.md) |
 | POST | `/api/v1/impact/calculate` | API Key | [impact-calculate.md](endpoints/impact-calculate.md) |
@@ -349,31 +351,31 @@ Profil peneliti lengkap dari ORCID public API.
 ---
 
 ### GET `/api/v1/citation/doi`
-Data sitasi multi-sumber untuk sebuah DOI.
+Kutipan masuk dan referensi keluar satu DOI dari banyak sumber, dideduplikasi per DOI. Sumber dipanggil bersamaan (3 putaran), bukan berurutan.
 
-**Query params:** `doi` (required), `limit` (1–50, default 15), `refresh` (bool)
+**Query params:** `doi` (required), `limit` (1–200, default 15; `0` = semua pengutip, dipaginasi)
 
-**Sumber:** OpenCitations → Crossref → OpenAlex → Semantic Scholar
+**Sumber:** Crossref, OpenAlex, OpenCitations, Semantic Scholar, PubMed
 
-**Response:**
-```json
-{
-  "status": "success",
-  "doi": "10.1234/example",
-  "article_metadata": { "title": "...", "authors": ["Budi Santoso"], "publication_year": 2023, "is_referenced_by": 42 },
-  "citations": {
-    "opencitations": [ { "citing_doi": "10.5678/...", "source": "opencitations" } ],
-    "crossref": [],
-    "openalex": [],
-    "semantic_scholar": []
-  },
-  "citation_count": { "opencitations": 12, "crossref": 0, "openalex": 8, "semantic_scholar": 6 },
-  "total_unique": 18,
-  "data_source": "external_apis",
-  "raw_data": { "doi": "10.1234/example", "metadata": {}, "counts": {}, "fetched_at": "2025-01-01T00:00:00+00:00" },
-  "cache_info": { "from_cache": false }
-}
-```
+**Response (ringkas):** `article_metadata`, `citation_counts` (per sumber + `best`), `counts_by_year`, `consolidated` (pengutip), `references`, `references_count`, `per_source`, `raw_data`. Lengkap: [citation-doi.md](endpoints/citation-doi.md).
+
+---
+
+### POST `/api/v1/citation/batch`
+Jumlah kutipan, referensi, dan pengutip untuk ≤50 DOI sekaligus, hanya dari OpenAlex dan Crossref (permintaan gabungan). Dipakai perayap latar Sangia Sciecola.
+
+**Body:** `{"dois": [...], "references": true, "citing": true}`
+
+**Response (ringkas):** `items[]` per DOI berisi `citation_counts`, `counts_by_year`, `references`, `references_count`, `citing` (halaman pertama, 200), `citing_total`, `citing_next_cursor`. Tanpa batas: semua referensi diresolusi; sisa pengutip lewat `GET /api/v1/citation/citing`. Lengkap: [citation-batch.md](endpoints/citation-batch.md).
+
+---
+
+### GET `/api/v1/citation/citing`
+Halaman lanjutan pengutip satu DOI dari OpenAlex (cursor, 200 per halaman, sampai `pages` halaman per panggilan).
+
+**Query params:** `doi` (required), `openalex_id`, `cursor` (default `*`), `pages` (1–25, default 5)
+
+**Response (ringkas):** `items[]`, `total`, `next_cursor`, `complete`. Lengkap: [citation-citing.md](endpoints/citation-citing.md).
 
 ---
 

@@ -90,6 +90,18 @@ class Router
             return true;
         }
 
+        // Citation batch — jumlah kutipan, referensi, pengutip untuk ≤50 DOI (OpenAlex + Crossref)
+        if ($method === 'POST' && $uri === '/api/v1/citation/batch') {
+            (new CitationController())->batch();
+            return true;
+        }
+
+        // Citation citing — halaman lanjutan pengutip satu DOI (OpenAlex cursor)
+        if ($method === 'GET' && $uri === '/api/v1/citation/citing') {
+            (new CitationController())->citing();
+            return true;
+        }
+
         // Journal metrics
         if ($method === 'GET' && $uri === '/api/v1/journal/metrics') {
             (new JournalController())->metrics();
