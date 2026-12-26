@@ -86,6 +86,10 @@ Saat memanggil API, load config dari DB dan sertakan dalam request body.
 
 ## 3. Arsitektur Data — Sangia Sciecola sebagai Sumber Kebenaran Tunggal
 
+> **Perubahan (Des 2026) — Harvester.** Perayapan ORCID kini dikerjakan sangia-apis sendiri
+> (`src/Harvest/`) dan hasilnya langsung disimpan ke database bersama, tanpa melalui Sciecola.
+> Lihat bagian 3a. Pola `supplied_data`/`raw_data` di bawah tetap berlaku untuk endpoint analisis.
+
 sangia-apis adalah **pure analysis engine** — tidak menyimpan hasil apapun secara permanen.  
 Semua persistensi adalah tanggung jawab Sangia Sciecola.
 
@@ -193,6 +197,51 @@ CREATE TABLE analysis_history (
   INDEX idx_orcid (orcid)
 );
 ```
+
+---
+
+## 3a. Harvester — sangia-apis merayapi dan menyimpan sendiri
+
+Semua perayapan dikerjakan sangia-apis (`src/Harvest/`) dan langsung disimpan ke database bersama.
+Sciecola mencatat permintaan (`harvest_jobs`), memantau (`harvest_runs`, Admin → Cron Aplikasi),
+dan menampilkan hasilnya; mesin SDG lokal Sciecola hanya cadangan untuk halaman profil yang dibuka.
+
+- **Antrean `harvest_jobs`** (dibuat otomatis oleh `HarvestSchema`): `orcid` dan `scopus_author`.
+  Diisi Sciecola (profil, Admin → Crawl Queue; `Sciecola\Harvest\HarvestBridge`), pengguna API
+  eksternal (`POST /api/v1/harvest/jobs`), dan harvester sendiri (penyegaran ORCID & Scopus tiap
+  `HARVEST_REFRESH_DAYS` / `HARVEST_SCOPUS_REFRESH_DAYS`, penemuan ORCID rekan penulis).
+- **Tugas pengayaan bergiliran** (dahulu cron aplikasi Sciecola): `citations`, `citing`, `expand`
+  (karya pengutip/rujukan yang belum ada → artikel baru), `journals` (Scopus & SINTA), `issn`,
+  `researchers` (profil Scopus/SINTA). Penulisan ke tabel memakai salinan setia kelas Sciecola
+  (`ResearchStore` ← `CacheMigrator`, `CitationStore`, `JournalTask` ← `JournalMetrics`,
+  `IssnTask` ← `IssnResolver`, `ResearcherTask` ← `ResearcherSources`).
+- **Bobot SDG:** pekerjaan Sciecola memakai pengaturan admin Sciecola (`app_settings` grup `sdg`:
+  versi dasar, bobot keyword/similarity/substantive/causal, max SDG, ambang); pekerjaan pengguna API
+  eksternal memakai `sdg_version` pilihan mereka (v1–v5, bawaan v5) — `SdgSettings`.
+- **Tiga prioritas pemicu** (semuanya menjalankan `Harvester::tick()`; `Harvester::shouldDefer()`
+  menunda pemicu yang lebih rendah bila yang lebih tinggi sedang aktif):
+  1. **Cron server** — Cron Jobs cPanel: `*/5 * * * * php /home/<akun>/<folder>/bin/harvest.php`. Selalu dikerjakan.
+  2. **Pemicu eksternal** — cron-job.org / UptimeRobot memanggil `GET /api/v1/harvest/tick` tiap 5 menit dengan
+     header `X-Harvest-Key: <HARVEST_TICK_SECRET>` (kunci di URL ditolak). Ditunda bila prioritas 1 berjalan
+     dalam 7 menit terakhir.
+  3. **Cron aplikasi Sciecola** (bergantung pada pengunjung) — memanggil URL yang sama dengan
+     `X-Harvest-Key` + `X-Harvest-Trigger: sciecola` bila tidak ada putaran > 15 menit. Ditunda bila
+     prioritas 1 atau 2 berjalan dalam 15 menit terakhir. Tombol "Jalankan" per tugas di Admin
+     (`X-Harvest-Task`) tidak ditunda. Bila `HARVEST_TICK_SECRET` belum diisi di Sciecola, dipakai
+     `POST /api/v1/harvest/run` dengan `SANGIA_API_KEY`.
+- **`HARVEST_TICK_SECRET`** — nama dan nilainya **sama** di `.env` sangia-apis dan `.env` Sciecola.
+  Membuat nilainya (64 karakter heksadesimal acak):
+  - **Command Prompt** (prompt `C:\Users\...>`) — jalankan PowerShell dari cmd:
+    ```
+    powershell -NoProfile -Command "$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })"
+    ```
+  - **Jendela PowerShell** (prompt `PS C:\Users\...>`):
+    ```powershell
+    $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+    ```
+- **API eksternal:** `POST /api/v1/harvest/jobs {type:"orcid"|"scopus_author", identifier, priority 0–5, sdg_version}`,
+  `GET /api/v1/harvest/jobs/{id}` (hanya pekerjaan milik API key itu), `GET /api/v1/harvest/status`.
+  Maksimum 100 pekerjaan aktif per API key.
 
 ---
 

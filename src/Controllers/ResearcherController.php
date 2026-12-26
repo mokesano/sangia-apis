@@ -70,6 +70,27 @@ class ResearcherController extends BaseController
         ]);
     }
 
+    /**
+     * Hasil lookup tanpa mengirim respons HTTP — dipakai harvester (src/Harvest/Tasks/ResearcherTask.php)
+     * di dalam proses yang sama. Bentuk sama dengan respons POST /api/v1/researcher/lookup/{type}.
+     */
+    public function lookupData(string $type, string $id): array
+    {
+        if ($type === 'sinta') {
+            $res = (new SintaModule())->getAuthor($id);
+            return ($res['status'] ?? '') === 'success'
+                ? ['status' => 'success', 'type' => 'sinta', 'id' => $id, 'profile' => $this->profileFromSinta($id, $res), 'data_source' => 'sinta']
+                : $res;
+        }
+        if ($type !== 'scopus') {
+            return ['status' => 'error', 'code' => 501, 'type' => $type, 'message' => "Researcher lookup by $type is not supported yet."];
+        }
+        $res = (new ScopusModule())->getAuthor($id, 25);
+        return ($res['status'] ?? '') === 'success'
+            ? ['status' => 'success', 'type' => 'scopus', 'id' => $id, 'profile' => $this->profileFromScopus($id, $res), 'data_source' => $res['data_source'] ?? 'scopus']
+            : $res;
+    }
+
     private function profileFromSinta(string $id, array $res): array
     {
         $a    = $res['author'] ?? [];

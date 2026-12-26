@@ -5,6 +5,7 @@ namespace Sangia\Api;
 
 use Sangia\Api\Controllers\AdminController;
 use Sangia\Api\Controllers\CitationController;
+use Sangia\Api\Controllers\HarvestController;
 use Sangia\Api\Controllers\ImpactController;
 use Sangia\Api\Controllers\JournalController;
 use Sangia\Api\Controllers\OrcidController;
@@ -45,6 +46,13 @@ class Router
 
         if ($method === 'GET' && $uri === '/api/v1/sdg/versions') {
             (new SdgController())->versions();
+            return true;
+        }
+
+        // Pemicu harvester eksternal (cron-job.org / UptimeRobot): dilindungi header X-Harvest-Key,
+        // bukan API key pengguna, karena layanan pemicu tidak memegang API key.
+        if (($method === 'GET' || $method === 'POST' || $method === 'HEAD') && $uri === '/api/v1/harvest/tick') {
+            (new HarvestController())->tick();
             return true;
         }
 
@@ -135,6 +143,25 @@ class Router
         // Researcher lookup (scopus | sinta | researcherid)
         if ($method === 'POST' && preg_match('#^/api/v1/researcher/lookup/(scopus|sinta|researcherid)$#', $uri, $m)) {
             (new ResearcherController())->lookup($m[1]);
+            return true;
+        }
+
+        // Harvester — antrean perayapan (dikerjakan sangia-apis, hasil langsung ke database)
+        // Pemicu cadangan dari Sciecola (API key layanan/admin, tanpa kunci tambahan)
+        if ($method === 'POST' && $uri === '/api/v1/harvest/run') {
+            (new HarvestController())->run();
+            return true;
+        }
+        if ($method === 'POST' && $uri === '/api/v1/harvest/jobs') {
+            (new HarvestController())->enqueue();
+            return true;
+        }
+        if ($method === 'GET' && preg_match('#^/api/v1/harvest/jobs/(\d+)$#', $uri, $m)) {
+            (new HarvestController())->job((int) $m[1]);
+            return true;
+        }
+        if ($method === 'GET' && $uri === '/api/v1/harvest/status') {
+            (new HarvestController())->status();
             return true;
         }
 

@@ -86,6 +86,48 @@ class ScopusModule
         return $result;
     }
 
+    /**
+     * Satu halaman semua karya penulis (Scopus Search AU-ID, terurut tanggal), untuk harvester
+     * (src/Harvest/Tasks/ScopusWorksTask.php) yang menyimpan semua karya ber-DOI ke database.
+     * @return array{status:string, total?:int, start?:int, items?:list<array{doi:?string,title:string,journal:string,year:int,cited_by_count:int,document_type:string}>, code?:int, message?:string}
+     */
+    public function searchAuthorWorks(string $authorId, int $start = 0, int $count = self::MAX_COUNT): array
+    {
+        if (!preg_match('/^\d{5,15}$/', $authorId)) {
+            return $this->error(400, 'Invalid Scopus Author ID (digits only)');
+        }
+        if (empty($this->apiKey)) {
+            return $this->error(503, 'Scopus API key not configured');
+        }
+        $count = min(self::MAX_COUNT, max(1, $count));
+        $url = self::API_BASE . "/search/scopus?query=AU-ID($authorId)&start=" . max(0, $start) . "&count=$count&sort=coverDate&httpAccept=application%2Fjson"
+            . '&field=eid,prism:doi,dc:title,prism:publicationName,prism:volume,prism:issueIdentifier,prism:pageRange,prism:coverDate,citedby-count,subtypeDescription';
+        $code = 0;
+        $data = $this->httpGet($url, ['X-ELS-APIKey: ' . $this->apiKey], $code);
+        if ($data === []) {
+            return $this->error(in_array($code, [401, 403], true) ? 502 : ($code === 429 ? 429 : ($code === 0 ? 504 : 404)), 'Scopus search HTTP ' . $code);
+        }
+        $sr = $data['search-results'] ?? [];
+        $items = [];
+        foreach ((array) ($sr['entry'] ?? []) as $e) {
+            if (isset($e['error'])) {
+                continue; // "Result set was empty"
+            }
+            $items[] = [
+                'doi'            => $e['prism:doi'] ?? null,
+                'title'          => (string) ($e['dc:title'] ?? ''),
+                'journal'        => (string) ($e['prism:publicationName'] ?? ''),
+                'volume'         => $e['prism:volume'] ?? null,
+                'issue'          => $e['prism:issueIdentifier'] ?? null,
+                'pages'          => $e['prism:pageRange'] ?? null,
+                'year'           => (int) substr((string) ($e['prism:coverDate'] ?? '0'), 0, 4),
+                'cited_by_count' => (int) ($e['citedby-count'] ?? 0),
+                'document_type'  => (string) ($e['subtypeDescription'] ?? ''),
+            ];
+        }
+        return ['status' => 'success', 'total' => (int) ($sr['opensearch:totalResults'] ?? 0), 'start' => max(0, $start), 'items' => $items];
+    }
+
     // ── Private fetchers ──────────────────────────────────────────────────────
 
     private function fetchAuthorProfile(string $authorId): array
@@ -148,7 +190,7 @@ class ScopusModule
         }, $entries);
     }
 
-    private function httpGet(string $url, array $headers = []): array
+    private function httpGet(string $url, array $headers = [], ?int &$code = null): array
     {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -162,6 +204,7 @@ class ScopusModule
         $body     = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
+        $code = (int) $httpCode;
 
         if ($httpCode !== 200 || !$body) return [];
         return json_decode($body, true) ?? [];
