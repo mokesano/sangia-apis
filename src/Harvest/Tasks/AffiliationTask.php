@@ -14,8 +14,9 @@ use Throwable;
 /**
  * Tugas harvester "affiliations": afiliasi peneliti diambil dari ARTIKEL, bukan dari ORCID.
  *
- * Setiap artikel yang ditulis peneliti Sciecola (publication_authors.orcid terisi) dicari
- * afiliasi semua penulisnya:
+ * Setiap artikel dicari afiliasi semua penulisnya — artikel yang ditulis peneliti Sciecola
+ * (publication_authors.orcid terisi) didahulukan, lalu artikel lain (karya pengutip/rujukan),
+ * karena negara semua penulis dipakai analisis kolaborasi (/trends-analysis):
  *   1. OpenAlex works (50 DOI per permintaan): authorships[].institutions (nama + ROR ID +
  *      negara) dan raw_affiliation_strings; publication_date dipakai untuk urutan artikel terbaru.
  *   2. Cadangan Crossref (DOI yang tidak dikenal OpenAlex): author[].affiliation[].name (+ ROR
@@ -57,7 +58,8 @@ final class AffiliationTask
     {
         $st = $this->pdo->prepare(
             'SELECT p.doi FROM publications p WHERE ' . self::pendingWhere() . '
-             ORDER BY CASE WHEN p.publication_year IS NULL THEN 1 ELSE 0 END, p.publication_year DESC, p.doi
+             ORDER BY CASE WHEN EXISTS (SELECT 1 FROM publication_authors a WHERE a.doi = p.doi AND a.orcid IS NOT NULL) THEN 0 ELSE 1 END,
+                      CASE WHEN p.publication_year IS NULL THEN 1 ELSE 0 END, p.publication_year DESC, p.doi
              LIMIT ' . max(1, $limit)
         );
         $st->execute([self::retryCutoff()]);
@@ -427,8 +429,7 @@ final class AffiliationTask
 
     private static function pendingWhere(): string
     {
-        return 'EXISTS (SELECT 1 FROM publication_authors a WHERE a.doi = p.doi AND a.orcid IS NOT NULL)
-                AND NOT EXISTS (SELECT 1 FROM ' . AffiliationSchema::LOOKUPS . ' l
+        return 'NOT EXISTS (SELECT 1 FROM ' . AffiliationSchema::LOOKUPS . ' l
                                 WHERE l.doi = p.doi AND (l.status = \'ok\' OR l.checked_at > ?))';
     }
 
