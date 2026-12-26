@@ -33,11 +33,15 @@ final class ResearchStore
     /** @var array<string,int> */
     private array $journalIds = [];
 
+    /** Tabel/kolom afiliasi (AffiliationSchema) tersedia — dipastikan di luar transaksi. */
+    private bool $affiliationSchema;
+
     public function __construct(PDO $pdo)
     {
         $this->pdo    = $pdo;
         $this->driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $this->affiliationSchema = AffiliationSchema::safe($pdo);
     }
 
     /**
@@ -183,12 +187,21 @@ final class ResearchStore
         if ($aff === null) {
             return;
         }
+        // Afiliasi dari artikel terbaru (tugas "affiliations") lebih diutamakan: ORCID hanya
+        // mengisi selama peneliti belum punya afiliasi artikel.
+        $schema = $this->affiliationSchema;
+        if ($schema && $this->fetchValue('SELECT affiliation_source FROM researchers WHERE orcid = ?', [$orcid]) === 'article') {
+            return;
+        }
         $instId = null;
         if ($aff['name'] !== '') {
-            $instId = $this->fetchValue(
-                'SELECT id FROM institutions WHERE name = ? AND (country = ? OR country IS NULL) ORDER BY id LIMIT 1',
-                [self::cut($aff['name'], 255), $aff['country']]
-            );
+            // nama/alias yang sama (termasuk nama lain dari ROR) → institusi kanonik yang sudah ada
+            $instId = $schema
+                ? (new InstitutionRegistry($this->pdo))->byName(self::cut($aff['name'], 255), $aff['country'])
+                : $this->fetchValue(
+                    'SELECT id FROM institutions WHERE name = ? AND (country = ? OR country IS NULL) ORDER BY id LIMIT 1',
+                    [self::cut($aff['name'], 255), $aff['country']]
+                );
             if (!$instId) {
                 $this->pdo->prepare('INSERT INTO institutions (name, country, city) VALUES (?, ?, ?)')
                     ->execute([self::cut($aff['name'], 255), $aff['country'], self::cut($aff['city'], 100)]);

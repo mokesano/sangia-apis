@@ -215,6 +215,18 @@ dan menampilkan hasilnya; mesin SDG lokal Sciecola hanya cadangan untuk halaman 
   `researchers` (profil Scopus/SINTA). Penulisan ke tabel memakai salinan setia kelas Sciecola
   (`ResearchStore` ← `CacheMigrator`, `CitationStore`, `JournalTask` ← `JournalMetrics`,
   `IssnTask` ← `IssnResolver`, `ResearcherTask` ← `ResearcherSources`).
+- **Afiliasi dari artikel & ROR** (`AffiliationSchema`, `InstitutionRegistry`, `Ror`):
+  - `affiliations` (`Tasks/AffiliationTask`) — afiliasi setiap penulis setiap artikel dari OpenAlex
+    (`authorships[].institutions` + ROR ID; cadangan Crossref `author[].affiliation`) ke
+    `publication_affiliations`. Afiliasi tampilan peneliti (`researcher_affiliations`, bisa lebih dari
+    satu; `researchers.institution_id` = yang pertama, `affiliation_source = article`) = afiliasi pada
+    artikel terbitan paling baru. Afiliasi ORCID hanya dipakai selama belum ada afiliasi artikel.
+  - `ror` (`Tasks/RorTask`) — institusi disinkronkan dengan ROR API v2: nama kanonik ROR, nama lain
+    (`institution_aliases`), negara, kota, situs; institusi tanpa ROR dan teks afiliasi tanpa ROR
+    dicocokkan (`?affiliation=…&single_search`, hanya hasil `chosen`). Institusi ber-ROR sama
+    digabung: rujukan dipindah ke institusi kanonik, baris lama diberi `merged_into` (tidak dihapus)
+    sehingga `/institutions/<kode>` lama diarahkan Sciecola ke institusi kanonik
+    (`Sciecola\Institution\Canonical`). Laju `HARVEST_ROR_PER_TICK` (bawaan 40), `ROR_CLIENT_ID` opsional.
 - **Bobot SDG:** pekerjaan Sciecola memakai pengaturan admin Sciecola (`app_settings` grup `sdg`:
   versi dasar, bobot keyword/similarity/substantive/causal, max SDG, ambang); pekerjaan pengguna API
   eksternal memakai `sdg_version` pilihan mereka (v1–v5, bawaan v5) — `SdgSettings`.

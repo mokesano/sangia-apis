@@ -173,7 +173,8 @@ final class CitationTask
         return dirname(__DIR__, 3) . '/writable/openalex_pause.json';
     }
 
-    private static function pause(array $data): int
+    /** Jeda semua tugas OpenAlex harvester (juga dipakai AffiliationTask). */
+    public static function pause(array $data): int
     {
         $secs = (int) ($data['retry_after'] ?? 0);
         $secs = $secs > 0 ? min(self::PAUSE_MAX, $secs) : self::PAUSE_DEFAULT;

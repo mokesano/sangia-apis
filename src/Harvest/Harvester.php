@@ -6,11 +6,13 @@ namespace Sangia\Api\Harvest;
 use PDO;
 use Sangia\Api\Config\Config;
 use Sangia\Api\Database\Connection;
+use Sangia\Api\Harvest\Tasks\AffiliationTask;
 use Sangia\Api\Harvest\Tasks\CitationTask;
 use Sangia\Api\Harvest\Tasks\ExpandTask;
 use Sangia\Api\Harvest\Tasks\IssnTask;
 use Sangia\Api\Harvest\Tasks\JournalTask;
 use Sangia\Api\Harvest\Tasks\ResearcherTask;
+use Sangia\Api\Harvest\Tasks\RorTask;
 use Throwable;
 
 /**
@@ -31,6 +33,9 @@ use Throwable;
  *        journals    metrik Scopus & SINTA jurnal
  *        issn        ISSN jurnal dari Crossref
  *        researchers profil Scopus/SINTA peneliti
+ *        affiliations afiliasi setiap penulis dari artikel (OpenAlex + Crossref); afiliasi tampilan
+ *                    peneliti = afiliasi pada artikel terbitan paling baru, bukan dari ORCID
+ *        ror         sinkronisasi institusi dengan ROR (nama kanonik, alias, gabung duplikat)
  *      ORCID rekan penulis yang ditemukan saat karya diproses masuk antrean (Discovery).
  *
  * Tiga tingkat prioritas pemicu (semuanya memanggil tick(); shouldDefer() menegakkan urutannya):
@@ -58,11 +63,11 @@ final class Harvester
     private const QUEUE_SHARE = 0.6;
 
     /** Urutan giliran tugas pengayaan; kutipan mendapat giliran terbanyak (pekerjaan terbanyak). */
-    public const TASKS = ['citations', 'citing', 'expand', 'journals', 'citations', 'issn', 'expand', 'citing', 'citations', 'researchers'];
+    public const TASKS = ['citations', 'citing', 'affiliations', 'expand', 'journals', 'citations', 'ror', 'issn', 'expand', 'citing', 'affiliations', 'citations', 'researchers'];
     /** Semua tugas pengayaan (untuk pemantauan & "Jalankan" per tugas dari Sciecola). */
-    public const ALL_TASKS = ['citations', 'citing', 'expand', 'journals', 'issn', 'researchers'];
+    public const ALL_TASKS = ['citations', 'citing', 'expand', 'journals', 'issn', 'researchers', 'affiliations', 'ror'];
     /** Batas waktu satu tugas per giliran (detik). */
-    private const TASK_MAX = ['citations' => 90, 'citing' => 60, 'expand' => 60, 'journals' => 40, 'issn' => 25, 'researchers' => 40];
+    private const TASK_MAX = ['citations' => 90, 'citing' => 60, 'expand' => 60, 'journals' => 40, 'issn' => 25, 'researchers' => 40, 'affiliations' => 60, 'ror' => 40];
 
     /**
      * @param string|null $only 'queue' = antrean saja; nama tugas = tugas itu saja; null = semuanya
@@ -88,6 +93,7 @@ final class Harvester
             }
             $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
             HarvestSchema::ensure($pdo);
+            AffiliationSchema::safe($pdo);
             $queue  = new HarvestQueue($pdo);
             $runId  = self::startRun($pdo, $trigger);
             $worker = substr((gethostname() ?: 'host') . '-' . getmypid() . '-' . bin2hex(random_bytes(3)), 0, 64);
@@ -95,6 +101,7 @@ final class Harvester
             $sdg    = new SdgSettings($pdo);
             Discovery::reset();
             ExpandTask::reset();
+            RorTask::reset();
             $msg = null;
 
             $scheduled = ['refresh' => 0, 'scopus' => 0];
@@ -271,6 +278,8 @@ final class Harvester
                 return $res->pendingCount() === 0 ? ['ran' => false] : ['ran' => true] + $res->fill(10, $budget);
             })(),
             'researchers' => ResearcherTask::step($pdo, $budget),
+            'affiliations' => (new AffiliationTask($pdo))->step($budget),
+            'ror'         => (new RorTask($pdo))->step($budget),
         };
     }
 
