@@ -3,7 +3,7 @@
         'name' => 'sangia/apis-engine',
         'pretty_version' => 'dev-master',
         'version' => 'dev-master',
-        'reference' => '1ca778086dd95ae806f0c86be57ef7deafa4a684',
+        'reference' => '27a2ffdae0bf3efb4b20ec2b3a21c38a19bea4d9',
         'type' => 'library',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -13,7 +13,7 @@
         'sangia/apis-engine' => array(
             'pretty_version' => 'dev-master',
             'version' => 'dev-master',
-            'reference' => '1ca778086dd95ae806f0c86be57ef7deafa4a684',
+            'reference' => '27a2ffdae0bf3efb4b20ec2b3a21c38a19bea4d9',
             'type' => 'library',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),
