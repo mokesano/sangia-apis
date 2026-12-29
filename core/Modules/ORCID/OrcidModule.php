@@ -27,14 +27,14 @@ class OrcidModule
     /**
      * @param string     $orcid          ORCID iD
      * @param bool       $refresh        Force re-fetch even if Sangia Sciecola supplied data
-     * @param int        $limit          Max works to fetch from ORCID API
+     * @param int        $limit          Batas karya dari ORCID API; 0 = semua karya (bawaan)
      * @param array|null $suppliedWorks  Works already stored in Sangia Sciecola DB — skips cURL
      * @param array|null $suppliedPerson Person summary already stored in Sangia Sciecola DB
      */
     public function getProfile(
         string  $orcid,
         bool    $refresh        = false,
-        int     $limit          = 50,
+        int     $limit          = 0,
         ?array  $suppliedWorks  = null,
         ?array  $suppliedPerson = null
     ): array {

@@ -27,9 +27,10 @@ class OrcidClient
     /**
      * Mengambil daftar karya publikasi dari ORCID
      */
-    public function getWorksData(string $orcid, int $pageSize = 50): array
+    /** @param int $pageSize 0 = semua karya (tanpa parameter pageSize) */
+    public function getWorksData(string $orcid, int $pageSize = 0): array
     {
-        $endpoint = self::BASE_URL . $this->safeOrcid($orcid) . '/works?pageSize=' . $pageSize;
+        $endpoint = self::BASE_URL . $this->safeOrcid($orcid) . '/works' . ($pageSize > 0 ? '?pageSize=' . $pageSize : '');
         return $this->executeRequest($endpoint);
     }
 

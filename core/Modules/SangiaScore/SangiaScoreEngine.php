@@ -36,7 +36,8 @@ class SangiaScoreEngine
         'sdg'      => 0.15,
     ];
 
-    private const MAX_WORKS  = 50;
+    // Semua karya peneliti dihitung (tanpa batas jumlah); waktu dijaga oleh pemrosesan bertahap
+    // (BATCH_SIZE karya per permintaan, offset → next_offset), bukan dengan membuang karya.
     private const BATCH_SIZE = 20;
 
     private OrcidModule  $orcid;
@@ -89,7 +90,7 @@ class SangiaScoreEngine
 
         // ── Resolve ORCID data ────────────────────────────────────────────────
         if (!$refresh && !empty($suppliedWorks)) {
-            $works         = array_slice($suppliedWorks, 0, self::MAX_WORKS);
+            $works         = array_values($suppliedWorks);
             $personSummary = $suppliedPerson ?? [];
             $orcidSource   = 'sangia_sciecola_db';
             $rawOrcidData  = null;
@@ -98,7 +99,7 @@ class SangiaScoreEngine
             if (($orcidData['status'] ?? '') === 'error') {
                 return $this->error(502, $orcidData['message'] ?? 'ORCID fetch failed');
             }
-            $works         = array_slice($orcidData['works'] ?? [], 0, self::MAX_WORKS);
+            $works         = array_values($orcidData['works'] ?? []);
             $personSummary = $orcidData['person_summary'] ?? [];
             $orcidSource   = 'orcid_api';
             $rawOrcidData  = $orcidData['raw_data'] ?? null;

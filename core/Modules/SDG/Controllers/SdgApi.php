@@ -20,8 +20,8 @@ use Sangia\Core\Modules\SDG\Services\SdgAnalyzer;
  */
 class SdgApi
 {
+    // Semua karya dianalisis (tanpa batas jumlah); waktu dijaga oleh pemrosesan bertahap.
     private const BATCH_SIZE = 20;
-    private const MAX_WORKS  = 50;
 
     private OrcidClient    $orcidClient;
     private CrossrefClient $crossrefClient;
@@ -54,12 +54,12 @@ class SdgApi
 
         // Use supplied works from Sangia Sciecola DB if provided (no ORCID fetch)
         if (!$forceRefresh && !empty($suppliedWorks)) {
-            $works      = array_slice($suppliedWorks, 0, self::MAX_WORKS);
+            $works      = array_values($suppliedWorks);
             $dataSource = 'sangia_sciecola_db';
         } else {
             // Fetch from ORCID API
             try {
-                $worksRaw = $this->orcidClient->getWorksData($orcid, self::MAX_WORKS);
+                $worksRaw = $this->orcidClient->getWorksData($orcid);
             } catch (\Throwable $e) {
                 return $this->error(502, 'ORCID API error: ' . $e->getMessage());
             }
@@ -92,7 +92,6 @@ class SdgApi
                 ];
             }
 
-            $works      = array_slice($works, 0, self::MAX_WORKS);
             $dataSource = 'orcid_api';
         }
 
