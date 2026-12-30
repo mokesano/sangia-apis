@@ -151,6 +151,19 @@ final class ParallelHttp
         return 'mailto=' . urlencode((string) \Sangia\Api\Config\Config::get('OPENALEX_MAILTO', 'api@sangia.org'));
     }
 
+    /**
+     * Crossref "polite pool": batas 10 permintaan/detik dengan 3 permintaan bersamaan (public pool
+     * tanpa mailto: 5/detik, 1 bersamaan). Semua panggilan Crossref memakai CROSSREF_CONCURRENCY dan
+     * crossrefMailto() di query string (selain mailto di User-Agent).
+     */
+    public const CROSSREF_CONCURRENCY = 3;
+
+    public static function crossrefMailto(): string
+    {
+        $mail = (string) (\Sangia\Api\Config\Config::get('CROSSREF_MAILTO', '') ?: \Sangia\Api\Config\Config::get('OPENALEX_MAILTO', 'api@sangia.org'));
+        return 'mailto=' . rawurlencode($mail);
+    }
+
     /** Nama lama; sekarang sama dengan openAlexAuth(). */
     public static function openAlexMailto(): string
     {

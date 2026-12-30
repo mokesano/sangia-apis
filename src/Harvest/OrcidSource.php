@@ -91,24 +91,29 @@ final class OrcidSource
 
     /**
      * Melengkapi stub karya: detail ORCID (put-code) + Crossref, lalu abstrak dari
-     * OpenAlex / Semantic Scholar bila Crossref tidak punya. Semua paralel.
+     * OpenAlex / Semantic Scholar bila Crossref tidak punya. ORCID & Crossref dijalankan sebagai dua
+     * kelompok: ORCID 8 bersamaan, Crossref ParallelHttp::CROSSREF_CONCURRENCY (polite pool: 3) dengan
+     * mailto — dulu keduanya satu kelompok 8 bersamaan sehingga Crossref sering menjawab 429.
      * @param list<array> $stubs
      * @return list<array> karya dengan title, doi, put_code, abstract, contributors, journal, volume,
      *                     issue, pages, year, keywords, work_type, url, publisher, cited_by_count
      */
     public static function enrich(string $orcid, array $stubs): array
     {
-        $req = [];
+        $orcidReq = [];
+        $crReq = [];
+        $crMail = ParallelHttp::crossrefMailto();
         foreach ($stubs as $i => $s) {
             if ($orcid !== '' && !empty($s['put_code']) && ctype_digit((string) $s['put_code'])) {
-                $req["w$i"] = ['url' => self::ORCID . $orcid . '/work/' . $s['put_code'], 'headers' => self::JSON, 'timeout' => 12];
+                $orcidReq["w$i"] = ['url' => self::ORCID . $orcid . '/work/' . $s['put_code'], 'headers' => self::JSON, 'timeout' => 12];
             }
             $doi = ParallelHttp::cleanDoi($s['doi'] ?? null);
             if ($doi !== '') {
-                $req["c$i"] = ['url' => 'https://api.crossref.org/works/' . rawurlencode($doi), 'headers' => self::JSON, 'timeout' => 15];
+                $crReq["c$i"] = ['url' => 'https://api.crossref.org/works/' . rawurlencode($doi) . '?' . $crMail, 'headers' => self::JSON, 'timeout' => 15];
             }
         }
-        $res = $req !== [] ? ParallelHttp::getJson($req, 8, 15) : [];
+        $res = ($orcidReq !== [] ? ParallelHttp::getJson($orcidReq, 8, 15) : [])
+             + ($crReq !== [] ? ParallelHttp::getJson($crReq, ParallelHttp::CROSSREF_CONCURRENCY, 15) : []);
 
         $works = [];
         $needAbstract = [];

@@ -290,7 +290,7 @@ final class AffiliationTask
         foreach ($dois as $d) {
             $req[$d] = ['url' => 'https://api.crossref.org/works/' . rawurlencode($d) . '?mailto=' . rawurlencode($mailto)];
         }
-        $res = ParallelHttp::getJson($req, 5, 15);
+        $res = ParallelHttp::getJson($req, ParallelHttp::CROSSREF_CONCURRENCY, 15); // polite pool: 3 bersamaan
         $codes = ParallelHttp::$lastCodes;
         $out = [];
         foreach ($dois as $d) {

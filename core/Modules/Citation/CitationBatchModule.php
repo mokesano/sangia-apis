@@ -68,7 +68,7 @@ class CitationBatchModule
             'oa' => ['url' => self::OPENALEX . '/works?filter=doi:' . implode('|', array_map('rawurlencode', $clean))
                 . '&per-page=' . self::MAX_DOIS . '&select=id,doi,cited_by_count,counts_by_year,referenced_works,title,publication_year&' . $mailto],
             'cr' => ['url' => self::CROSSREF . '?filter=' . implode(',', array_map(static fn ($d) => 'doi:' . rawurlencode($d), $clean))
-                . '&rows=' . self::MAX_DOIS . '&select=' . $crSelect, 'timeout' => 30],
+                . '&rows=' . self::MAX_DOIS . '&select=' . $crSelect . '&' . ParallelHttp::crossrefMailto(), 'timeout' => 30],
         ], 2, 30);
 
         $oaCode = ParallelHttp::$lastCodes['oa'] ?? 0;
@@ -88,10 +88,12 @@ class CitationBatchModule
                         . '?select=id,doi,cited_by_count,counts_by_year,referenced_works,title,publication_year&' . $mailto];
                 }
                 if (!is_array($r1['cr'])) {
-                    $single['cr_' . $i] = ['url' => self::CROSSREF . '/' . rawurlencode($d)];
+                    $single['cr_' . $i] = ['url' => self::CROSSREF . '/' . rawurlencode($d) . '?' . ParallelHttp::crossrefMailto()];
                 }
             }
-            $rs = ParallelHttp::getJson($single, 8, 20);
+            // OpenAlex boleh 8 bersamaan; bila ada permintaan Crossref, batasi ke polite pool (3)
+            $hasCr = !is_array($r1['cr']);
+            $rs = ParallelHttp::getJson($single, $hasCr ? ParallelHttp::CROSSREF_CONCURRENCY : 8, 20);
             if ($retryOa) {
                 $res = [];
                 foreach ($clean as $i => $_) {

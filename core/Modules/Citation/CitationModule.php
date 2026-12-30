@@ -103,7 +103,7 @@ class CitationModule
 
         // ── putaran 1 ────────────────────────────────────────────────────────
         $req1 = [
-            'crossref'  => ['url' => self::CROSSREF . $enc],
+            'crossref'  => ['url' => self::CROSSREF . $enc . '?' . ParallelHttp::crossrefMailto()],
             'openalex'  => ['url' => self::OPENALEX . '/works/' . urlencode("https://doi.org/$doi") . '?' . $mailto],
             'oc_cit'    => ['url' => self::OPENCITATIONS . '/citations/' . $enc . '?format=json'],
             'oc_ref'    => ['url' => self::OPENCITATIONS . '/references/' . $enc . '?format=json'],

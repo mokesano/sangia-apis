@@ -22,8 +22,13 @@ use Sangia\Core\Shared\ApiClients\ParallelHttp;
  * Dulu modul ini mengisi kuartil dari '@abbrevName' (atribut yang tidak ada di respons
  * Scopus), sehingga kuartil selalu kosong.
  *
- * Dua view diminta bersamaan: CITESCORE (peringkat per subjek) dan ENHANCED (SJR/SNIP per
- * tahun, cakupan, penerbit); hasilnya digabung.
+ * Dua view diminta bersamaan: CITESCORE (peringkat per subjek) dan STANDARD (SJR/SNIP per
+ * tahun, cakupan, penerbit); hasilnya digabung. Dulu ENHANCED dipakai untuk bagian kedua, tetapi
+ * kunci Scopus kita tidak berhak atas view itu (selalu HTTP 401) — STANDARD memuat field yang sama
+ * yang dibaca parse() (SJRList, SNIPList, dc:publisher, subject-area, cakupan), dan view ini yang
+ * dipakai scopus.sangia.org (journal-checker) dengan kunci yang sama.
+ * Jurnal yang tidak ada di Scopus (404 dari view mana pun) dilaporkan 404, bukan "kunci ditolak",
+ * walaupun view lain menjawab 401 — agar pemanggil (Sciecola) menandainya not_found.
  */
 class JournalModule
 {
@@ -52,13 +57,16 @@ class JournalModule
         $headers = ['X-ELS-APIKey: ' . $this->apiKey];
         $res = ParallelHttp::getJson([
             'cs'  => ['url' => self::API_BASE . "/issn/$issn?view=CITESCORE", 'headers' => $headers],
-            'enh' => ['url' => self::API_BASE . "/issn/$issn?view=ENHANCED", 'headers' => $headers],
+            'std' => ['url' => self::API_BASE . "/issn/$issn?view=STANDARD", 'headers' => $headers],
         ], 2, self::TIMEOUT);
 
         $cs  = self::entry($res['cs'] ?? null);
-        $enh = self::entry($res['enh'] ?? null);
+        $enh = self::entry($res['std'] ?? null);
         if ($cs === [] && $enh === []) {
-            $codes = array_values(array_filter([ParallelHttp::$lastCodes['cs'] ?? 0, ParallelHttp::$lastCodes['enh'] ?? 0]));
+            $codes = array_values(array_filter([ParallelHttp::$lastCodes['cs'] ?? 0, ParallelHttp::$lastCodes['std'] ?? 0]));
+            if (in_array(404, $codes, true)) {
+                return $this->error(404, "Journal with ISSN $issnFormatted not found in Scopus");
+            }
             if (in_array(401, $codes, true) || in_array(403, $codes, true)) {
                 return $this->error(502, 'Scopus rejected the API key (HTTP ' . max($codes) . ')');
             }
@@ -167,7 +175,7 @@ class JournalModule
         return [is_numeric($pick['@year'] ?? null) ? (int) $pick['@year'] : null, $ranks];
     }
 
-    /** @param array $base entry view ENHANCED (metadata), $cs entry view CITESCORE (peringkat) */
+    /** @param array $base entry view STANDARD (metadata), $cs entry view CITESCORE (peringkat) */
     public static function parse(array $base, array $cs, string $issn): array
     {
         [$rankYear, $ranks] = self::subjectRanks($cs);
