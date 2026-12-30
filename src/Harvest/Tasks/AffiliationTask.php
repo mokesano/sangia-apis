@@ -84,8 +84,8 @@ final class AffiliationTask
             $tried += array_fill_keys($dois, true);
             $out['ran'] = true;
             $works = $this->fromOpenAlex($dois, $err);
-            if ($err !== null) {
-                $out['error'] = $err;
+            if ($err !== null) { // Warning: Possible undefined variable '$err'.
+                $out['error'] = $err; // Error: Undefined variable '$err'.
                 break;
             }
             $missing = array_values(array_diff($dois, array_keys($works)));
@@ -94,8 +94,8 @@ final class AffiliationTask
                     if ($w === null) {
                         continue; // gagal jaringan: dicoba putaran berikutnya
                     }
-                    $works[$doi] = $w;
-                    $out['crossref'] += $w['rows'] !== [] ? 1 : 0;
+                    $works[$doi] = $w; // false = tidak dikenal Crossref (404) → ditandai not_found di bawah
+                    $out['crossref'] += is_array($w) && $w['rows'] !== [] ? 1 : 0;
                 }
             }
             foreach ($dois as $doi) {
