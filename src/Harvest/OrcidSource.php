@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Sangia\Api\Harvest;
 
 use RuntimeException;
+use Sangia\Api\Config\Config;
 use Sangia\Core\Shared\ApiClients\ParallelHttp;
 
 /**
@@ -169,8 +170,15 @@ final class OrcidSource
         return array_values($works);
     }
 
+    /** Batas waktu pencarian abstrak di Semantic Scholar per pemanggilan (1 permintaan/detik). */
+    private const S2_BUDGET = 15.0;
+
     /**
      * Abstrak cadangan: OpenAlex (indeks terbalik) lalu Semantic Scholar.
+     * Semantic Scholar: dengan SEMANTIC_SCHOLAR_API_KEY (header x-api-key, sama seperti
+     * CitationModule), satu permintaan sekaligus berjarak ≥ 1 detik (batas kunci: 1 permintaan/detik),
+     * paling lama S2_BUDGET detik per pemanggilan. 429/403 → berhenti dan jeda (SemanticScholarPause);
+     * DOI yang belum terambil tetap tanpa abstrak dan dicoba lagi pada panen berikutnya.
      * @param array<int,string> $dois
      * @return array<int,string>
      */
@@ -202,14 +210,31 @@ final class OrcidSource
                 $rest[$i] = $doi;
             }
         }
-        if ($rest !== []) {
-            $req = [];
+        if ($rest !== [] && SemanticScholarPause::until() === null) {
+            $key = (string) Config::get('SEMANTIC_SCHOLAR_API_KEY', '');
+            $headers = $key !== '' ? ["x-api-key: $key"] : [];
+            $deadline = microtime(true) + self::S2_BUDGET;
+            $last = 0.0;
             foreach ($rest as $i => $doi) {
-                $req["s$i"] = ['url' => 'https://api.semanticscholar.org/graph/v1/paper/DOI:' . rawurlencode($doi) . '?fields=abstract', 'timeout' => 8];
-            }
-            foreach (ParallelHttp::getJson($req, 4, 8) as $k => $d) {
-                if (!empty($d['abstract'])) {
-                    $out[(int) substr($k, 1)] = (string) $d['abstract'];
+                $wait = 1.0 - (microtime(true) - $last);
+                if (microtime(true) + max(0.0, $wait) >= $deadline) {
+                    break;
+                }
+                if ($wait > 0) {
+                    usleep((int) ($wait * 1_000_000));
+                }
+                $last = microtime(true);
+                $res = ParallelHttp::getJson(['s' => [
+                    'url' => 'https://api.semanticscholar.org/graph/v1/paper/DOI:' . rawurlencode($doi) . '?fields=abstract',
+                    'headers' => $headers, 'timeout' => 8,
+                ]], 1, 8);
+                $code = ParallelHttp::$lastCodes['s'] ?? 0;
+                if ($code === 429 || $code === 403) {
+                    SemanticScholarPause::pause($code, ParallelHttp::$lastRetryAfter['s'] ?? 0);
+                    break;
+                }
+                if (!empty($res['s']['abstract'])) {
+                    $out[$i] = (string) $res['s']['abstract'];
                 }
             }
         }

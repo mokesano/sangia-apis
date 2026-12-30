@@ -83,9 +83,10 @@ final class AffiliationTask
             }
             $tried += array_fill_keys($dois, true);
             $out['ran'] = true;
+            $err = null; // diisi fromOpenAlex() (by-reference); diinisialisasi agar jelas bagi linter
             $works = $this->fromOpenAlex($dois, $err);
-            if ($err !== null) { // Warning: Possible undefined variable '$err'.
-                $out['error'] = $err; // Error: Undefined variable '$err'.
+            if ($err !== null) {
+                $out['error'] = $err;
                 break;
             }
             $missing = array_values(array_diff($dois, array_keys($works)));

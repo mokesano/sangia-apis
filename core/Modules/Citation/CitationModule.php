@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Sangia\Core\Modules\Citation;
 
 use Sangia\Api\Config\Config;
+use Sangia\Api\Harvest\SemanticScholarPause;
 use Sangia\Core\Shared\ApiClients\ParallelHttp;
 
 /**
@@ -25,6 +26,12 @@ use Sangia\Core\Shared\ApiClients\ParallelHttp;
  *   putaran 2: daftar pengutip OpenAlex, DOI referensi OpenAlex, PubMed elink
  *   putaran 3: ringkasan PubMed
  * Dulu kelima sumber dipanggil berurutan (hingga ±120 detik per DOI).
+ *
+ * Semantic Scholar (kunci SEMANTIC_SCHOLAR_API_KEY = 1 permintaan/detik): kutipan di putaran 1,
+ * referensi di putaran 2, halaman berikutnya berjarak ≥ 1 detik — tidak pernah dua permintaan
+ * dalam satu detik. Jeda bersama dengan harvester (SemanticScholarPause,
+ * writable/semanticscholar_pause.json): selama dijeda sumber ini dilewati; 429/403 → berhenti
+ * dan jeda. Status dilaporkan di 'semantic_scholar_status'.
  *
  * Tanpa cache: Sangia Sciecola yang menyimpan hasilnya ke database ('raw_data' tetap disertakan).
  * Untuk banyak DOI sekaligus (jumlah kutipan + referensi + pengutip), pakai
@@ -66,16 +73,43 @@ class CitationModule
         $enc    = urlencode($doi);
         $s2CitUrl = fn (int $offset) => self::S2 . '/paper/DOI:' . $enc . "/citations?offset=$offset&limit=$s2Page&fields=title,year,externalIds,citationCount,authors";
 
+        // Semantic Scholar: lewati selama dijeda; satu permintaan per detik; 429/403 → jeda & berhenti.
+        $s2Until  = SemanticScholarPause::until();
+        $s2On     = $s2Until === null;
+        $s2Status = $s2On ? 'ok' : 'paused';
+        $s2Last   = 0.0;
+        $s2Wait   = static function () use (&$s2Last): void {
+            $wait = 1.0 - (microtime(true) - $s2Last);
+            if ($wait > 0) {
+                usleep((int) ($wait * 1_000_000));
+            }
+            $s2Last = microtime(true);
+        };
+        $s2Check  = static function (string $key) use (&$s2On, &$s2Status, &$s2Until): void {
+            $code = ParallelHttp::$lastCodes[$key] ?? 0;
+            if ($code === 429 || $code === 403) {
+                $s2Until  = SemanticScholarPause::pause($code, ParallelHttp::$lastRetryAfter[$key] ?? 0);
+                $s2On     = false;
+                $s2Status = $code === 403 ? 'key_rejected' : 'rate_limited';
+            }
+        };
+
         // ── putaran 1 ────────────────────────────────────────────────────────
-        $r1 = ParallelHttp::getJson([
+        $req1 = [
             'crossref'  => ['url' => self::CROSSREF . $enc],
             'openalex'  => ['url' => self::OPENALEX . '/works/' . urlencode("https://doi.org/$doi") . '?' . $mailto],
             'oc_cit'    => ['url' => self::OPENCITATIONS . '/citations/' . $enc . '?format=json'],
             'oc_ref'    => ['url' => self::OPENCITATIONS . '/references/' . $enc . '?format=json'],
-            's2_cit'    => ['url' => $s2CitUrl(0), 'headers' => $s2H],
-            's2_ref'    => ['url' => self::S2 . '/paper/DOI:' . $enc . '/references?limit=1000&fields=title,year,externalIds', 'headers' => $s2H],
             'pm_search' => ['url' => self::PUBMED . '/esearch.fcgi?db=pubmed&retmode=json&term=' . urlencode($doi . '[doi]') . $pmKey],
-        ], 8, 20);
+        ];
+        if ($s2On) {
+            $req1['s2_cit'] = ['url' => $s2CitUrl(0), 'headers' => $s2H];
+            $s2Last = microtime(true);
+        }
+        $r1 = ParallelHttp::getJson($req1, 8, 20);
+        if (isset($req1['s2_cit'])) {
+            $s2Check('s2_cit');
+        }
 
         $meta = $this->metadataFromCrossref($r1['crossref'] ?? null, $doi);
         $oa   = $r1['openalex'] ?? [];
@@ -95,7 +129,15 @@ class CitationModule
         if ($pmid) {
             $req2['pm_link'] = ['url' => self::PUBMED . '/elink.fcgi?dbfrom=pubmed&db=pubmed&linkname=pubmed_pubmed_citedin&retmode=json&id=' . urlencode((string) $pmid) . $pmKey];
         }
+        if ($s2On) {
+            // referensi Semantic Scholar di putaran 2 (≥ 1 detik setelah permintaan kutipan)
+            $s2Wait();
+            $req2['s2_ref'] = ['url' => self::S2 . '/paper/DOI:' . $enc . '/references?limit=1000&fields=title,year,externalIds', 'headers' => $s2H];
+        }
         $r2 = ParallelHttp::getJson($req2, 8, 20);
+        if (isset($req2['s2_ref'])) {
+            $s2Check('s2_ref');
+        }
 
         // ── putaran 3: ringkasan PubMed (200 per permintaan, bersamaan) ──────────
         $pmIds = [];
@@ -120,12 +162,25 @@ class CitationModule
 
         // ── halaman berikutnya (mode semua): OpenAlex (cursor) & Semantic Scholar (offset) ──
         $oaNext = $all ? self::nextCursor($r2['oa_cit'] ?? null) : null;
-        $s2Next = $all ? (isset($r1['s2_cit']['next']) ? (int) $r1['s2_cit']['next'] : null) : null;
+        $s2Next = $all && $s2On ? (isset($r1['s2_cit']['next']) ? (int) $r1['s2_cit']['next'] : null) : null;
+        // halaman Semantic Scholar yang diketahui masih ada tetapi terhenti karena jeda (429/403)
+        $s2Cut  = $all && !$s2On && isset($r1['s2_cit']['next']);
         while (($oaNext !== null || $s2Next !== null) && microtime(true) < $deadline) {
             $req = [];
             if ($oaNext !== null) $req['oa'] = ['url' => self::oaCitingUrl((string) $oaId, 200, $oaNext, $mailto)];
-            if ($s2Next !== null) $req['s2'] = ['url' => $s2CitUrl($s2Next), 'headers' => $s2H];
+            if ($s2Next !== null) {
+                $s2Wait();
+                $req['s2'] = ['url' => $s2CitUrl($s2Next), 'headers' => $s2H];
+            }
             $rn = ParallelHttp::getJson($req, 2, 20);
+            if (isset($req['s2'])) {
+                $s2Check('s2');
+                if (!$s2On) {
+                    $s2Next = null;
+                    $s2Cut  = true;
+                    unset($req['s2']);
+                }
+            }
             if (isset($req['oa'])) {
                 if (is_array($rn['oa'])) {
                     $page = $this->parseOaWorks($rn['oa'], 'citing');
@@ -172,7 +227,7 @@ class CitationModule
             'crossref'         => $this->parseCrossrefRefs($r1['crossref'] ?? null),
             'openalex'         => $oaRefs,
             'opencitations'    => $this->parseOcRefs($r1['oc_ref'] ?? null),
-            'semantic_scholar' => $this->parseS2Refs($r1['s2_ref'] ?? null),
+            'semantic_scholar' => $this->parseS2Refs($r2['s2_ref'] ?? null),
         ]);
 
         // Tanpa metadata Crossref dan tanpa satu pun sitasi dari semua sumber, kita tidak bisa
@@ -199,7 +254,10 @@ class CitationModule
             'openalex_id'       => $oaId,
             // mode semua: null = pengutip OpenAlex lengkap; selain itu lanjutkan lewat /citation/citing
             'openalex_next_cursor' => $oaNext,
-            'complete'          => $all ? ($oaNext === null && $s2Next === null) : null,
+            'complete'          => $all ? ($oaNext === null && $s2Next === null && !$s2Cut) : null,
+            // ok | paused (dijeda sebelumnya) | rate_limited (429) | key_rejected (403, kunci salah)
+            'semantic_scholar_status' => $s2Status,
+            'semantic_scholar_paused_until' => $s2Until !== null ? date('c', $s2Until) : null,
             'per_source'        => $raw,
             'api_version'       => 'v2.2-parallel',
             'data_source'       => 'external_apis',
