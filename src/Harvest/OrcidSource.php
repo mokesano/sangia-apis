@@ -176,8 +176,9 @@ final class OrcidSource
     /**
      * Abstrak cadangan: OpenAlex (indeks terbalik) lalu Semantic Scholar.
      * Semantic Scholar: dengan SEMANTIC_SCHOLAR_API_KEY (header x-api-key, sama seperti
-     * CitationModule), satu permintaan sekaligus berjarak ≥ 1 detik (batas kunci: 1 permintaan/detik),
-     * paling lama S2_BUDGET detik per pemanggilan. 429/403 → berhenti dan jeda (SemanticScholarPause);
+     * CitationModule), satu permintaan sekaligus lewat antrean bersama SemanticScholarPause::slot()
+     * (1 permintaan/detik kumulatif lintas proses & endpoint), paling lama S2_BUDGET detik per
+     * pemanggilan. 429/403 → berhenti dan jeda (SemanticScholarPause);
      * DOI yang belum terambil tetap tanpa abstrak dan dicoba lagi pada panen berikutnya.
      * @param array<int,string> $dois
      * @return array<int,string>
@@ -214,16 +215,10 @@ final class OrcidSource
             $key = (string) Config::get('SEMANTIC_SCHOLAR_API_KEY', '');
             $headers = $key !== '' ? ["x-api-key: $key"] : [];
             $deadline = microtime(true) + self::S2_BUDGET;
-            $last = 0.0;
             foreach ($rest as $i => $doi) {
-                $wait = 1.0 - (microtime(true) - $last);
-                if (microtime(true) + max(0.0, $wait) >= $deadline) {
-                    break;
+                if (!SemanticScholarPause::slot($deadline, true)) { // polite: halaman artikel didahulukan
+                    break; // dijeda, atau giliran berikutnya melewati batas waktu
                 }
-                if ($wait > 0) {
-                    usleep((int) ($wait * 1_000_000));
-                }
-                $last = microtime(true);
                 $res = ParallelHttp::getJson(['s' => [
                     'url' => 'https://api.semanticscholar.org/graph/v1/paper/DOI:' . rawurlencode($doi) . '?fields=abstract',
                     'headers' => $headers, 'timeout' => 8,

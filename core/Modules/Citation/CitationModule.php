@@ -27,11 +27,13 @@ use Sangia\Core\Shared\ApiClients\ParallelHttp;
  *   putaran 3: ringkasan PubMed
  * Dulu kelima sumber dipanggil berurutan (hingga ±120 detik per DOI).
  *
- * Semantic Scholar (kunci SEMANTIC_SCHOLAR_API_KEY = 1 permintaan/detik): kutipan di putaran 1,
- * referensi di putaran 2, halaman berikutnya berjarak ≥ 1 detik — tidak pernah dua permintaan
- * dalam satu detik. Jeda bersama dengan harvester (SemanticScholarPause,
- * writable/semanticscholar_pause.json): selama dijeda sumber ini dilewati; 429/403 → berhenti
- * dan jeda. Status dilaporkan di 'semantic_scholar_status'.
+ * Semantic Scholar (kunci SEMANTIC_SCHOLAR_API_KEY = 1 permintaan/detik, kumulatif di semua
+ * endpoint): kutipan di putaran 1, referensi di putaran 2, halaman berikutnya di loop — setiap
+ * permintaan mengambil giliran di antrean bersama SemanticScholarPause::slot() (lintas proses,
+ * juga dengan harvester). Giliran untuk putaran 1/2 ditunggu paling lama S2_SLOT_WAIT detik agar
+ * halaman artikel tidak tertahan; bila lewat, Semantic Scholar dilewati (status 'busy').
+ * Jeda bersama (writable/semanticscholar_pause.json): selama dijeda sumber ini dilewati;
+ * 429/403 → berhenti dan jeda. Status dilaporkan di 'semantic_scholar_status'.
  *
  * Tanpa cache: Sangia Sciecola yang menyimpan hasilnya ke database ('raw_data' tetap disertakan).
  * Untuk banyak DOI sekaligus (jumlah kutipan + referensi + pengutip), pakai
@@ -42,6 +44,8 @@ class CitationModule
     private const LIMIT_DEFAULT = 100;
     /** Batas waktu memaginasi pengutip pada mode semua (limit = 0). */
     private const FULL_BUDGET   = 45.0;
+    /** Lama maksimal menunggu giliran Semantic Scholar untuk putaran 1 & 2 (detik). */
+    private const S2_SLOT_WAIT  = 3.0;
     private const OPENALEX      = 'https://api.openalex.org';
     private const OPENCITATIONS = 'https://opencitations.net/index/coci/api/v1';
     private const S2            = 'https://api.semanticscholar.org/graph/v1';
@@ -77,13 +81,16 @@ class CitationModule
         $s2Until  = SemanticScholarPause::until();
         $s2On     = $s2Until === null;
         $s2Status = $s2On ? 'ok' : 'paused';
-        $s2Last   = 0.0;
-        $s2Wait   = static function () use (&$s2Last): void {
-            $wait = 1.0 - (microtime(true) - $s2Last);
-            if ($wait > 0) {
-                usleep((int) ($wait * 1_000_000));
+        // giliran di antrean bersama; tidak dapat giliran → lewati Semantic Scholar di permintaan ini
+        $s2Slot   = static function (float $until) use (&$s2On, &$s2Status): bool {
+            if (SemanticScholarPause::slot($until)) {
+                return true;
             }
-            $s2Last = microtime(true);
+            $s2On = false;
+            if ($s2Status === 'ok') {
+                $s2Status = SemanticScholarPause::until() !== null ? 'paused' : 'busy';
+            }
+            return false;
         };
         $s2Check  = static function (string $key) use (&$s2On, &$s2Status, &$s2Until): void {
             $code = ParallelHttp::$lastCodes[$key] ?? 0;
@@ -102,9 +109,8 @@ class CitationModule
             'oc_ref'    => ['url' => self::OPENCITATIONS . '/references/' . $enc . '?format=json'],
             'pm_search' => ['url' => self::PUBMED . '/esearch.fcgi?db=pubmed&retmode=json&term=' . urlencode($doi . '[doi]') . $pmKey],
         ];
-        if ($s2On) {
+        if ($s2On && $s2Slot(microtime(true) + self::S2_SLOT_WAIT)) {
             $req1['s2_cit'] = ['url' => $s2CitUrl(0), 'headers' => $s2H];
-            $s2Last = microtime(true);
         }
         $r1 = ParallelHttp::getJson($req1, 8, 20);
         if (isset($req1['s2_cit'])) {
@@ -129,9 +135,8 @@ class CitationModule
         if ($pmid) {
             $req2['pm_link'] = ['url' => self::PUBMED . '/elink.fcgi?dbfrom=pubmed&db=pubmed&linkname=pubmed_pubmed_citedin&retmode=json&id=' . urlencode((string) $pmid) . $pmKey];
         }
-        if ($s2On) {
-            // referensi Semantic Scholar di putaran 2 (≥ 1 detik setelah permintaan kutipan)
-            $s2Wait();
+        if ($s2On && $s2Slot(microtime(true) + self::S2_SLOT_WAIT)) {
+            // referensi Semantic Scholar di putaran 2 (giliran berikutnya di antrean)
             $req2['s2_ref'] = ['url' => self::S2 . '/paper/DOI:' . $enc . '/references?limit=1000&fields=title,year,externalIds', 'headers' => $s2H];
         }
         $r2 = ParallelHttp::getJson($req2, 8, 20);
@@ -169,8 +174,15 @@ class CitationModule
             $req = [];
             if ($oaNext !== null) $req['oa'] = ['url' => self::oaCitingUrl((string) $oaId, 200, $oaNext, $mailto)];
             if ($s2Next !== null) {
-                $s2Wait();
-                $req['s2'] = ['url' => $s2CitUrl($s2Next), 'headers' => $s2H];
+                if ($s2Slot($deadline)) {
+                    $req['s2'] = ['url' => $s2CitUrl($s2Next), 'headers' => $s2H];
+                } else {
+                    $s2Next = null;
+                    $s2Cut  = true;
+                    if ($req === []) {
+                        break;
+                    }
+                }
             }
             $rn = ParallelHttp::getJson($req, 2, 20);
             if (isset($req['s2'])) {
@@ -255,7 +267,7 @@ class CitationModule
             // mode semua: null = pengutip OpenAlex lengkap; selain itu lanjutkan lewat /citation/citing
             'openalex_next_cursor' => $oaNext,
             'complete'          => $all ? ($oaNext === null && $s2Next === null && !$s2Cut) : null,
-            // ok | paused (dijeda sebelumnya) | rate_limited (429) | key_rejected (403, kunci salah)
+            // ok | paused (dijeda) | busy (antrean penuh, dilewati) | rate_limited (429) | key_rejected (403)
             'semantic_scholar_status' => $s2Status,
             'semantic_scholar_paused_until' => $s2Until !== null ? date('c', $s2Until) : null,
             'per_source'        => $raw,
