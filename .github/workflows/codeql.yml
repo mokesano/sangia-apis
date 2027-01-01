@@ -12,10 +12,10 @@
 #     berasosiasi dengan event push).
 #  2. Push oleh deploy.yml memakai ${{ github.token }} bawaan runner, dan push
 #     yang diautentikasi GITHUB_TOKEN secara desain TIDAK memicu workflow baru
-#     (anti-rekursi). Karena itu job `deploy-and-scan` di bawah memanggil ulang
+#     (anti-rekursi). Karena itu job `deploy-production` di bawah memanggil ulang
 #     deploy.yml via `uses:` (workflow_call) DARI run CodeQL pada master, lalu
-#     langsung memindai tip production terbaru dalam run yang sama — sehingga
-#     hasil scanning untuk commit deployment tetap dihasilkan.
+#     job `scan-production` memindai tip production terbaru dalam run yang sama
+#     — sehingga hasil scanning untuk commit deployment tetap dihasilkan.
 #
 # ******** NOTE ********
 # We have attempted to detect the languages in your repository. Please check
@@ -122,14 +122,33 @@ jobs:
         category: "/language:${{matrix.language}}"
 
   # Job khusus deployment: berjalan hanya saat dipicu manual atau schedule.
-  # (Push ke master ditangani oleh workflow deploy.yml; job ini memastikan
+  # (Push ke master ditangani oleh workflow deploy.yml; kedua job ini memastikan
   # scan production juga bisa dijalankan/diulang secara on-demand.)
-  deploy-and-scan:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+  #
+  # Reusable workflow hanya boleh dipanggil pada level JOB (`jobs.<id>.uses`),
+  # bukan sebagai step, dan job pemanggil tidak boleh memiliki `steps`/`runs-on`.
+  # Karena itu deploy dan scan dipisah menjadi dua job.
+  deploy-production:
+    name: Build & push production branch
+    # Hanya dari master, agar run manual di branch lain tidak ikut ter-deploy.
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     needs: analyze
+    # Harus mencakup semua izin yang diminta job di deploy.yml.
     permissions:
       contents: write
       security-events: write
+    uses: ./.github/workflows/deploy.yml
+
+  scan-production:
+    name: Analyze production (${{ matrix.language }})
+    needs: deploy-production
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      packages: read
       actions: read
     strategy:
       fail-fast: false
@@ -138,21 +157,14 @@ jobs:
         - language: actions
           build-mode: none
     steps:
-    - name: Checkout repository
+    - name: Check out updated production tip
       uses: actions/checkout@v4
       with:
-        fetch-depth: 0
-        # CATATAN: actions/checkout@v4 secara default menyimpan
-        # ${{ github.token }} pada remote origin — memang dibutuhkan di sini
-        # karena langkah berikutnya mendorong branch production.
+        ref: production
 
-    - name: Build & push production branch (reusable call)
-      uses: ./.github/workflows/deploy.yml
-
-    - name: Check out updated production tip
-      run: |
-        git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production
-        git checkout -B production refs/remotes/origin/production
+    - name: Resolve production commit
+      id: production
+      run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
     - name: Initialize CodeQL (production)
       uses: github/codeql-action/init@v4
@@ -160,7 +172,11 @@ jobs:
         languages: ${{ matrix.language }}
         build-mode: ${{ matrix.build-mode }}
 
+    # `ref` dan `sha` wajib diisi: tanpa keduanya hasil scan akan dicatat atas
+    # nama master (ref pemicu run), bukan commit production yang dipindai.
     - name: Perform CodeQL Analysis (production)
       uses: github/codeql-action/analyze@v4
       with:
         category: "/language:${{matrix.language}}"
+        ref: refs/heads/production
+        sha: ${{ steps.production.outputs.sha }}
