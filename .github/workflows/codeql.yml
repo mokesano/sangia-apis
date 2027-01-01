@@ -31,9 +31,9 @@ name: "CodeQL Advanced"
 # memicu CodeQL sehingga hasil scanning tersedia dan rule dapat terpenuhi.
 on:
   push:
-    branches: [ "master", "production", "develop" ]
+    branches: [ "master", "production" ]
   pull_request:
-    branches: [ "master", "production", "develop" ]
+    branches: [ "master", "production" ]
   workflow_dispatch: {}
   schedule:
     # Analisis mingguan memastikan scanning tetap ada meski branch sepi commit
