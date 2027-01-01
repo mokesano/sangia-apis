@@ -8,14 +8,14 @@ namespace Sangia\Core\Modules\Recommendation;
  *
  * Returns language-agnostic structured data (keys, codes, numbers).
  * All human-readable text (titles, descriptions, activity labels) is intentionally
- * excluded — i18n and display are the responsibility of the UI layer (Sangia Scieco).
+ * excluded — i18n and display are the responsibility of the UI layer (Sangia Sciecola).
  *
  * Each recommendation item carries:
- *   'id'            — stable i18n key (e.g. "GOV-01") for Sangia Scieco translation map
+ *   'id'            — stable i18n key (e.g. "GOV-01") for Sangia Sciecola translation map
  *   'priority'      — high | medium | low
  *   'category'      — machine-readable category code
  *   'target_sdgs'   — SDG codes array
- *   'activity_keys' — array of snake_case keys → Sangia Scieco maps to localized text
+ *   'activity_keys' — array of snake_case keys → Sangia Sciecola maps to localized text
  *   'expected_impact' — key:percentage pairs (language-neutral)
  *
  * Supported stakeholder types: government, institution, industry, researcher, community
@@ -174,7 +174,7 @@ class PolicyRecommendationEngine
                 'category'      => 'capacity',
                 'target_sdgs'   => ['SDG4', 'SDG17'],
                 'activity_keys' => [
-                    'integrate_sangia_scieco_tracking',
+                    'integrate_sangia_sciecola_tracking',
                     'researcher_sdg_aligned_training',
                     'annual_sdg_impact_reporting',
                     'sdg_research_clusters',
@@ -226,7 +226,7 @@ class PolicyRecommendationEngine
                     'sdg_keyword_abstract_writing',
                     'open_access_publication',
                     'sdg_research_network_participation',
-                    'sangia_scieco_impact_monitoring',
+                    'sangia_sciecola_impact_monitoring',
                 ],
             ],
             [

@@ -15,13 +15,14 @@ class TrendController extends BaseController
 
         $body = $this->jsonBody();
 
-        $orcid         = trim($body['orcid']          ?? '');
-        $analysisType  = trim($body['analysis_type']  ?? 'impact_trajectory');
-        $timeRange     = trim($body['time_range']      ?? '5y');
-        $scopusId      = trim($body['scopus_id']       ?? '') ?: null;
-        $refresh       = filter_var($body['refresh']   ?? false, FILTER_VALIDATE_BOOLEAN);
-        $suppliedWorks = $body['supplied_works']        ?? [];
-        $suppliedScopus = isset($body['supplied_scopus']) ? $body['supplied_scopus'] : null;
+        $orcid          = $this->stringParam($body, 'orcid');
+        $analysisType   = $this->stringParam($body, 'analysis_type', 'impact_trajectory');
+        $timeRange      = $this->stringParam($body, 'time_range', '5y');
+        $scopusId       = $this->stringParam($body, 'scopus_id') ?: null;
+        $researcherName = $this->stringParam($body, 'researcher_name');
+        $refresh        = filter_var($body['refresh']   ?? false, FILTER_VALIDATE_BOOLEAN);
+        $suppliedWorks  = $this->arrayParam($body, 'supplied_works');
+        $suppliedScopus = $this->optionalArrayParam($body, 'supplied_scopus');
 
         if (empty($orcid)) {
             Response::json(['status' => 'error', 'message' => 'orcid is required'], 400);
@@ -36,7 +37,8 @@ class TrendController extends BaseController
                 $suppliedWorks,
                 $scopusId,
                 $suppliedScopus,
-                $refresh
+                $refresh,
+                $researcherName
             )
         );
     }

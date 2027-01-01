@@ -73,7 +73,7 @@ For Indonesian institutions, SINTA grade is a mandatory compliance metric for re
 
 ---
 
-## Usage in Sangia Scieco
+## Usage in Sangia Sciecola
 
 ### 1. Journal Profile — Combined Metrics
 

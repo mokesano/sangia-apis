@@ -10,6 +10,12 @@ class SdgConfig
     public const CONFIDENCE_THRESHOLD = 0.30;
     public const HIGH_CONFIDENCE_THRESHOLD = 0.60;
     public const MAX_SDGS_PER_WORK = 7;
+
+    // Jumlah kemunculan kata kunci yang dianggap "penuh" (skor kata kunci = 1.0).
+    // Skor kata kunci = min(1, kemunculan / KEYWORD_SATURATION).
+    // Nilai 1 mempertahankan hasil klasifikasi lama untuk 0–1 kemunculan (ambang min/confidence
+    // dikalibrasi dengan itu) sekaligus mencegah skor melewati 1 saat kata kunci muncul berulang.
+    public const KEYWORD_SATURATION = 1;
     
     // Konfigurasi Bobot V4
     public const KEYWORD_WEIGHT = 0.30;

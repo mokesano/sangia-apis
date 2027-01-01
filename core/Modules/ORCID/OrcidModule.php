@@ -9,9 +9,9 @@ use Sangia\Core\Shared\ApiClients\CrossrefClient;
 /**
  * ORCID Module — fetches researcher profile and works.
  *
- * No result caching here. Sangia Scieco owns all persistence:
+ * No result caching here. Sangia Sciecola owns all persistence:
  *   - pass $suppliedWorks to skip the ORCID cURL call entirely
- *   - response always includes 'raw_data' so Sangia Scieco can save it to DB
+ *   - response always includes 'raw_data' so Sangia Sciecola can save it to DB
  */
 class OrcidModule
 {
@@ -26,24 +26,24 @@ class OrcidModule
 
     /**
      * @param string     $orcid          ORCID iD
-     * @param bool       $refresh        Force re-fetch even if Sangia Scieco supplied data
-     * @param int        $limit          Max works to fetch from ORCID API
-     * @param array|null $suppliedWorks  Works already stored in Sangia Scieco DB — skips cURL
-     * @param array|null $suppliedPerson Person summary already stored in Sangia Scieco DB
+     * @param bool       $refresh        Force re-fetch even if Sangia Sciecola supplied data
+     * @param int        $limit          Batas karya dari ORCID API; 0 = semua karya (bawaan)
+     * @param array|null $suppliedWorks  Works already stored in Sangia Sciecola DB — skips cURL
+     * @param array|null $suppliedPerson Person summary already stored in Sangia Sciecola DB
      */
     public function getProfile(
         string  $orcid,
         bool    $refresh        = false,
-        int     $limit          = 50,
+        int     $limit          = 0,
         ?array  $suppliedWorks  = null,
         ?array  $suppliedPerson = null
     ): array {
-        $orcid = trim($orcid);
+        $orcid = strtoupper(trim($orcid));
         if (!preg_match('/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/', $orcid)) {
             return $this->error(400, "Invalid ORCID format: $orcid");
         }
 
-        // Use supplied data from Sangia Scieco DB (no external call needed)
+        // Use supplied data from Sangia Sciecola DB (no external call needed)
         if (!$refresh && $suppliedWorks !== null) {
             return [
                 'status'         => 'success',
@@ -52,7 +52,7 @@ class OrcidModule
                 'works'          => $suppliedWorks,
                 'works_count'    => count($suppliedWorks),
                 'api_version'    => 'v2.2-modular',
-                'data_source'    => 'sangia_scieco_db',
+                'data_source'    => 'sangia_sciecola_db',
                 'cache_info'     => ['from_cache' => true],
             ];
         }
@@ -63,6 +63,10 @@ class OrcidModule
             $worksRaw  = $this->orcidClient->getWorksData($orcid, $limit);
         } catch (\Throwable $e) {
             return $this->error(502, 'ORCID API error: ' . $e->getMessage());
+        }
+
+        if ($personRaw === [] && $worksRaw === []) {
+            return $this->error(404, "ORCID iD $orcid not found");
         }
 
         $person = $this->parsePerson($personRaw);
@@ -77,7 +81,7 @@ class OrcidModule
             'api_version'    => 'v2.2-modular',
             'data_source'    => 'orcid_api',
             'cache_info'     => ['from_cache' => false],
-            // Sangia Scieco should save these fields to its DB
+            // Sangia Sciecola should save these fields to its DB
             'raw_data'       => [
                 'person'     => $person,
                 'works'      => $works,

@@ -11,7 +11,7 @@ use Sangia\Core\Modules\SDG\Services\SdgAnalyzer;
 /**
  * SDG API Controller — handles DOI and ORCID classification requests.
  *
- * No result caching here. Sangia Scieco owns all persistence.
+ * No result caching here. Sangia Sciecola owns all persistence.
  * CacheService is only used for short-lived batch session state (partial accumulator).
  *
  * ORCID requests use the anti-timeout batch pattern:
@@ -20,8 +20,8 @@ use Sangia\Core\Modules\SDG\Services\SdgAnalyzer;
  */
 class SdgApi
 {
+    // Semua karya dianalisis (tanpa batas jumlah); waktu dijaga oleh pemrosesan bertahap.
     private const BATCH_SIZE = 20;
-    private const MAX_WORKS  = 50;
 
     private OrcidClient    $orcidClient;
     private CrossrefClient $crossrefClient;
@@ -41,7 +41,7 @@ class SdgApi
      * @param bool   $forceRefresh   Ignore supplied data and re-fetch from ORCID
      * @param int    $batchSize      Works processed per call
      * @param int    $offset         Starting index (0 on first call)
-     * @param array  $suppliedWorks  Works from Sangia Scieco DB — skips ORCID cURL
+     * @param array  $suppliedWorks  Works from Sangia Sciecola DB — skips ORCID cURL
      */
     public function handleOrcidRequest(
         string $orcid,
@@ -50,18 +50,21 @@ class SdgApi
         int    $offset         = 0,
         array  $suppliedWorks  = []
     ): array {
-        $orcid = trim($orcid);
+        $orcid = strtoupper(trim($orcid));
 
-        // Use supplied works from Sangia Scieco DB if provided (no ORCID fetch)
+        // Use supplied works from Sangia Sciecola DB if provided (no ORCID fetch)
         if (!$forceRefresh && !empty($suppliedWorks)) {
-            $works      = array_slice($suppliedWorks, 0, self::MAX_WORKS);
-            $dataSource = 'sangia_scieco_db';
+            $works      = array_values($suppliedWorks);
+            $dataSource = 'sangia_sciecola_db';
         } else {
             // Fetch from ORCID API
             try {
-                $worksRaw = $this->orcidClient->getWorksData($orcid, self::MAX_WORKS);
+                $worksRaw = $this->orcidClient->getWorksData($orcid);
             } catch (\Throwable $e) {
                 return $this->error(502, 'ORCID API error: ' . $e->getMessage());
+            }
+            if ($worksRaw === []) {
+                return $this->error(404, "ORCID iD $orcid not found");
             }
 
             $works = [];
@@ -89,7 +92,6 @@ class SdgApi
                 ];
             }
 
-            $works      = array_slice($works, 0, self::MAX_WORKS);
             $dataSource = 'orcid_api';
         }
 
@@ -194,7 +196,7 @@ class SdgApi
                 'sdg_summary' => $sdgSummary,
                 'works'       => $worksSummary,
             ],
-            // Sangia Scieco should save works_fetched to its DB when data_source=orcid_api
+            // Sangia Sciecola should save works_fetched to its DB when data_source=orcid_api
             'raw_data'    => $dataSource === 'orcid_api' ? [
                 'works'      => $works,
                 'fetched_at' => date('c'),

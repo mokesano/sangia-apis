@@ -5,10 +5,12 @@ namespace Sangia\Api;
 
 use Sangia\Api\Controllers\AdminController;
 use Sangia\Api\Controllers\CitationController;
+use Sangia\Api\Controllers\HarvestController;
 use Sangia\Api\Controllers\ImpactController;
 use Sangia\Api\Controllers\JournalController;
 use Sangia\Api\Controllers\OrcidController;
 use Sangia\Api\Controllers\RecommendationController;
+use Sangia\Api\Controllers\ResearcherController;
 use Sangia\Api\Controllers\ScopusController;
 use Sangia\Api\Controllers\SdgController;
 use Sangia\Api\Controllers\SintaController;
@@ -47,6 +49,13 @@ class Router
             return true;
         }
 
+        // Pemicu harvester eksternal (cron-job.org / UptimeRobot): dilindungi header X-Harvest-Key,
+        // bukan API key pengguna, karena layanan pemicu tidak memegang API key.
+        if (($method === 'GET' || $method === 'POST' || $method === 'HEAD') && $uri === '/api/v1/harvest/tick') {
+            (new HarvestController())->tick();
+            return true;
+        }
+
         if ($method === 'GET' && ($uri === '/api/v1' || $uri === '/api')) {
             (new SdgController())->catalogue();
             return true;
@@ -65,10 +74,10 @@ class Router
             return true;
         }
 
-        // SDG — alias → v5
+        // SDG — alias → v5 (dilayani langsung; redirect 307 tidak diikuti klien cURL)
         if ($method === 'POST' && $uri === '/api/v1/sdg/classify') {
-            header('Location: /api/v1/sdg/v5/classify', true, 307);
-            exit;
+            (new SdgController())->classify('v5');
+            return true;
         }
 
         // Scopus author
@@ -89,6 +98,18 @@ class Router
             return true;
         }
 
+        // Citation batch — jumlah kutipan, referensi, pengutip untuk ≤50 DOI (OpenAlex + Crossref)
+        if ($method === 'POST' && $uri === '/api/v1/citation/batch') {
+            (new CitationController())->batch();
+            return true;
+        }
+
+        // Citation citing — halaman lanjutan pengutip satu DOI (OpenAlex cursor)
+        if ($method === 'GET' && $uri === '/api/v1/citation/citing') {
+            (new CitationController())->citing();
+            return true;
+        }
+
         // Journal metrics
         if ($method === 'GET' && $uri === '/api/v1/journal/metrics') {
             (new JournalController())->metrics();
@@ -101,7 +122,7 @@ class Router
             return true;
         }
 
-        // Sangia Impact Score (batched)
+        // Sangia Wizdam Score (batched)
         if ($method === 'POST' && $uri === '/api/v1/impact/calculate') {
             (new ImpactController())->calculate();
             return true;
@@ -116,6 +137,31 @@ class Router
         // Policy Recommendation Engine (API #8)
         if ($method === 'POST' && $uri === '/api/v1/recommendation/policy') {
             (new RecommendationController())->policy();
+            return true;
+        }
+
+        // Researcher lookup (scopus | sinta | researcherid)
+        if ($method === 'POST' && preg_match('#^/api/v1/researcher/lookup/(scopus|sinta|researcherid)$#', $uri, $m)) {
+            (new ResearcherController())->lookup($m[1]);
+            return true;
+        }
+
+        // Harvester — antrean perayapan (dikerjakan sangia-apis, hasil langsung ke database)
+        // Pemicu cadangan dari Sciecola (API key layanan/admin, tanpa kunci tambahan)
+        if ($method === 'POST' && $uri === '/api/v1/harvest/run') {
+            (new HarvestController())->run();
+            return true;
+        }
+        if ($method === 'POST' && $uri === '/api/v1/harvest/jobs') {
+            (new HarvestController())->enqueue();
+            return true;
+        }
+        if ($method === 'GET' && preg_match('#^/api/v1/harvest/jobs/(\d+)$#', $uri, $m)) {
+            (new HarvestController())->job((int) $m[1]);
+            return true;
+        }
+        if ($method === 'GET' && $uri === '/api/v1/harvest/status') {
+            (new HarvestController())->status();
             return true;
         }
 

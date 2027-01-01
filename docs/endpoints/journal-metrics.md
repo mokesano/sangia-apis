@@ -86,7 +86,7 @@ Retrieve journal impact metrics from the Scopus Serial Title API (CiteScore, SJR
 
 ---
 
-## Usage in Sangia Scieco
+## Usage in Sangia Sciecola
 
 ### 1. Journal Profile Page
 

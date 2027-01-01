@@ -13,7 +13,7 @@ class OrcidController extends BaseController
         set_time_limit(60);
         ignore_user_abort(true);
 
-        $orcid   = trim($_GET['orcid']   ?? '');
+        $orcid   = $this->stringParam($_GET, 'orcid');
         $refresh = filter_var($_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $limit   = min(200, max(1, (int) ($_GET['limit'] ?? 50)));
 

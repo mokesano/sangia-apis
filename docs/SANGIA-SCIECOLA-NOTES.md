@@ -1,20 +1,20 @@
-# Catatan Pengembangan untuk Sangia Scieco
+# Catatan Pengembangan untuk Sangia Sciecola
 
-Dokumen ini berisi poin-poin penting yang harus diperhatikan saat membangun interface Sangia Scieco sebagai frontend dari Sangia API Engine (sangia-apis).
+Dokumen ini berisi poin-poin penting yang harus diperhatikan saat membangun interface Sangia Sciecola sebagai frontend dari Sangia API Engine (sangia-apis).
 
 ---
 
 ## 1. Autentikasi API Key
 
-Sangia Scieco adalah **satu-satunya** yang men-generate API key untuk user.
+Sangia Sciecola adalah **satu-satunya** yang men-generate API key untuk user.
 
-### Generate key (PHP — gunakan di backend Sangia Scieco):
+### Generate key (PHP — gunakan di backend Sangia Sciecola):
 ```php
 use Sangia\Gateway\ApiKeyMiddleware;
 
 $secret = env('SANGIA_SHARED_SECRET'); // harus identik di kedua sistem
 $key    = ApiKeyMiddleware::generateKey($userId, $secret);
-// Simpan $key ke tabel users (kolom api_key) di sangia_scieco DB
+// Simpan $key ke tabel users (kolom api_key) di sangia_sciecola DB
 // Kirim $key ke user melalui UI
 ```
 
@@ -22,7 +22,7 @@ $key    = ApiKeyMiddleware::generateKey($userId, $secret);
 ```php
 // Panggil endpoint admin sangia-apis
 POST /api/v1/admin/keys/revoke
-X-API-Key: {service_key_sangia_scieco}
+X-API-Key: {service_key_sangia_sciecola}
 { "key": "sg_42_1719000000_a3f8e2c1d5b7" }
 ```
 
@@ -32,7 +32,7 @@ X-API-Key: {service_key_sangia_scieco}
 
 ## 2. Pengelolaan Bobot Analisis (Admin Panel)
 
-Sangia Scieco mengontrol penuh semua bobot analisis melalui admin panel.  
+Sangia Sciecola mengontrol penuh semua bobot analisis melalui admin panel.  
 Bobot dikirimkan ke sangia-apis dalam setiap request — nilai dalam kode hanya fallback.
 
 ### Bobot yang bisa dikonfigurasi:
@@ -56,7 +56,7 @@ Bobot dikirimkan ke sangia-apis dalam setiap request — nilai dalam kode hanya 
 ```
 Kirim di body request `POST /api/v1/sdg/{version}/classify`.
 
-#### b) Bobot Komposit Sangia Impact Score
+#### b) Bobot Komposit Sangia Wizdam Score
 ```json
 {
   "weights": {
@@ -69,7 +69,7 @@ Kirim di body request `POST /api/v1/sdg/{version}/classify`.
 ```
 Kirim di body request `POST /api/v1/impact/calculate`.
 
-### Rekomendasi tabel di DB Sangia Scieco:
+### Rekomendasi tabel di DB Sangia Sciecola:
 ```sql
 CREATE TABLE analysis_weight_configs (
   id          INT PRIMARY KEY AUTO_INCREMENT,
@@ -84,21 +84,25 @@ Saat memanggil API, load config dari DB dan sertakan dalam request body.
 
 ---
 
-## 3. Arsitektur Data — Sangia Scieco sebagai Sumber Kebenaran Tunggal
+## 3. Arsitektur Data — Sangia Sciecola sebagai Sumber Kebenaran Tunggal
+
+> **Perubahan (Des 2026) — Harvester.** Perayapan ORCID kini dikerjakan sangia-apis sendiri
+> (`src/Harvest/`) dan hasilnya langsung disimpan ke database bersama, tanpa melalui Sciecola.
+> Lihat bagian 3a. Pola `supplied_data`/`raw_data` di bawah tetap berlaku untuk endpoint analisis.
 
 sangia-apis adalah **pure analysis engine** — tidak menyimpan hasil apapun secara permanen.  
-Semua persistensi adalah tanggung jawab Sangia Scieco.
+Semua persistensi adalah tanggung jawab Sangia Sciecola.
 
-### Empat jalur masuk data ke Sangia Scieco:
+### Empat jalur masuk data ke Sangia Sciecola:
 
 1. **Direct API call** — sangia-apis fetch dari ORCID/Scopus/dll, lalu mengembalikan `raw_data` untuk disimpan
-2. **Input dari UI** — user mengisi data social/economic, upload karya secara manual di Sangia Scieco
+2. **Input dari UI** — user mengisi data social/economic, upload karya secara manual di Sangia Sciecola
 3. **Registrasi + sync** — user koneksikan akun ORCID/Scopus saat mendaftar, data di-sync ke DB
-4. **Proactive crawler** — Sangia Scieco menjalankan crawler mandiri untuk memperbarui data secara berkala
+4. **Proactive crawler** — Sangia Sciecola menjalankan crawler mandiri untuk memperbarui data secara berkala
 
 ### Pola `supplied_data` — Kirim data dari DB ke sangia-apis
 
-Jika Sangia Scieco sudah memiliki data di DB, kirimkan dalam request body.  
+Jika Sangia Sciecola sudah memiliki data di DB, kirimkan dalam request body.  
 sangia-apis menggunakan data tersebut tanpa cURL ke API eksternal.
 
 ```json
@@ -127,14 +131,14 @@ sangia-apis menggunakan data tersebut tanpa cURL ke API eksternal.
 }
 ```
 
-Response saat data disupply dari DB: `"data_source": "sangia_scieco_db"`  
+Response saat data disupply dari DB: `"data_source": "sangia_sciecola_db"`  
 sangia-apis tidak akan melakukan cURL ke ORCID/Scopus.
 
 ### Pola `raw_data` — Simpan data yang baru diambil ke DB
 
 Ketika sangia-apis terpaksa fetch dari API eksternal (karena data tidak disupply),  
 response menyertakan field `raw_data` dengan data mentah dan `fetched_at`.  
-**Sangia Scieco harus menyimpan ini ke tabelnya** agar request berikutnya bisa menggunakan `supplied_data`.
+**Sangia Sciecola harus menyimpan ini ke tabelnya** agar request berikutnya bisa menggunakan `supplied_data`.
 
 ```php
 // Contoh: menyimpan raw_data setelah menerima response dari sangia-apis
@@ -152,7 +156,7 @@ if (isset($response['raw_data'])) {
 }
 ```
 
-### Rekomendasi tabel cache di DB Sangia Scieco:
+### Rekomendasi tabel cache di DB Sangia Sciecola:
 ```sql
 -- Profil peneliti (ORCID + Scopus)
 CREATE TABLE author_profiles_cache (
@@ -193,6 +197,63 @@ CREATE TABLE analysis_history (
   INDEX idx_orcid (orcid)
 );
 ```
+
+---
+
+## 3a. Harvester — sangia-apis merayapi dan menyimpan sendiri
+
+Semua perayapan dikerjakan sangia-apis (`src/Harvest/`) dan langsung disimpan ke database bersama.
+Sciecola mencatat permintaan (`harvest_jobs`), memantau (`harvest_runs`, Admin → Cron Aplikasi),
+dan menampilkan hasilnya; mesin SDG lokal Sciecola hanya cadangan untuk halaman profil yang dibuka.
+
+- **Antrean `harvest_jobs`** (dibuat otomatis oleh `HarvestSchema`): `orcid` dan `scopus_author`.
+  Diisi Sciecola (profil, Admin → Crawl Queue; `Sciecola\Harvest\HarvestBridge`), pengguna API
+  eksternal (`POST /api/v1/harvest/jobs`), dan harvester sendiri (penyegaran ORCID & Scopus tiap
+  `HARVEST_REFRESH_DAYS` / `HARVEST_SCOPUS_REFRESH_DAYS`, penemuan ORCID rekan penulis).
+- **Tugas pengayaan bergiliran** (dahulu cron aplikasi Sciecola): `citations`, `citing`, `expand`
+  (karya pengutip/rujukan yang belum ada → artikel baru), `journals` (Scopus & SINTA), `issn`,
+  `researchers` (profil Scopus/SINTA). Penulisan ke tabel memakai salinan setia kelas Sciecola
+  (`ResearchStore` ← `CacheMigrator`, `CitationStore`, `JournalTask` ← `JournalMetrics`,
+  `IssnTask` ← `IssnResolver`, `ResearcherTask` ← `ResearcherSources`).
+- **Afiliasi dari artikel & ROR** (`AffiliationSchema`, `InstitutionRegistry`, `Ror`):
+  - `affiliations` (`Tasks/AffiliationTask`) — afiliasi setiap penulis setiap artikel dari OpenAlex
+    (`authorships[].institutions` + ROR ID; cadangan Crossref `author[].affiliation`) ke
+    `publication_affiliations`. Afiliasi tampilan peneliti (`researcher_affiliations`, bisa lebih dari
+    satu; `researchers.institution_id` = yang pertama, `affiliation_source = article`) = afiliasi pada
+    artikel terbitan paling baru. Afiliasi ORCID hanya dipakai selama belum ada afiliasi artikel.
+  - `ror` (`Tasks/RorTask`) — institusi disinkronkan dengan ROR API v2: nama kanonik ROR, nama lain
+    (`institution_aliases`), negara, kota, situs; institusi tanpa ROR dan teks afiliasi tanpa ROR
+    dicocokkan (`?affiliation=…&single_search`, hanya hasil `chosen`). Institusi ber-ROR sama
+    digabung: rujukan dipindah ke institusi kanonik, baris lama diberi `merged_into` (tidak dihapus)
+    sehingga `/institutions/<kode>` lama diarahkan Sciecola ke institusi kanonik
+    (`Sciecola\Institution\Canonical`). Laju `HARVEST_ROR_PER_TICK` (bawaan 40), `ROR_CLIENT_ID` opsional.
+- **Bobot SDG:** pekerjaan Sciecola memakai pengaturan admin Sciecola (`app_settings` grup `sdg`:
+  versi dasar, bobot keyword/similarity/substantive/causal, max SDG, ambang); pekerjaan pengguna API
+  eksternal memakai `sdg_version` pilihan mereka (v1–v5, bawaan v5) — `SdgSettings`.
+- **Tiga prioritas pemicu** (semuanya menjalankan `Harvester::tick()`; `Harvester::shouldDefer()`
+  menunda pemicu yang lebih rendah bila yang lebih tinggi sedang aktif):
+  1. **Cron server** — Cron Jobs cPanel: `*/5 * * * * php /home/<akun>/<folder>/bin/harvest.php`. Selalu dikerjakan.
+  2. **Pemicu eksternal** — cron-job.org / UptimeRobot memanggil `GET /api/v1/harvest/tick` tiap 5 menit dengan
+     header `X-Harvest-Key: <HARVEST_TICK_SECRET>` (kunci di URL ditolak). Ditunda bila prioritas 1 berjalan
+     dalam 7 menit terakhir.
+  3. **Cron aplikasi Sciecola** (bergantung pada pengunjung) — memanggil URL yang sama dengan
+     `X-Harvest-Key` + `X-Harvest-Trigger: sciecola` bila tidak ada putaran > 15 menit. Ditunda bila
+     prioritas 1 atau 2 berjalan dalam 15 menit terakhir. Tombol "Jalankan" per tugas di Admin
+     (`X-Harvest-Task`) tidak ditunda. Bila `HARVEST_TICK_SECRET` belum diisi di Sciecola, dipakai
+     `POST /api/v1/harvest/run` dengan `SANGIA_API_KEY`.
+- **`HARVEST_TICK_SECRET`** — nama dan nilainya **sama** di `.env` sangia-apis dan `.env` Sciecola.
+  Membuat nilainya (64 karakter heksadesimal acak):
+  - **Command Prompt** (prompt `C:\Users\...>`) — jalankan PowerShell dari cmd:
+    ```
+    powershell -NoProfile -Command "$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })"
+    ```
+  - **Jendela PowerShell** (prompt `PS C:\Users\...>`):
+    ```powershell
+    $b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+    ```
+- **API eksternal:** `POST /api/v1/harvest/jobs {type:"orcid"|"scopus_author", identifier, priority 0–5, sdg_version}`,
+  `GET /api/v1/harvest/jobs/{id}` (hanya pekerjaan milik API key itu), `GET /api/v1/harvest/status`.
+  Maksimum 100 pekerjaan aktif per API key.
 
 ---
 
@@ -238,7 +299,7 @@ async function runBatchAnalysis(endpoint, payload, onProgress) {
 
 ## 5. Suplai Data ke SangiaScoreEngine
 
-Sangia Impact Score menjadi **powerful** jika pilar Social dan Economic diisi dengan data nyata.
+Sangia Wizdam Score menjadi **powerful** jika pilar Social dan Economic diisi dengan data nyata.
 
 ### Data Social Pillar (0–100 per metrik):
 | Field | Cara Mendapatkan |
@@ -257,9 +318,9 @@ Sangia Impact Score menjadi **powerful** jika pilar Social dan Economic diisi de
 | `startup_spinoffs` | Input manual / data DIKTI |
 
 ### Rekomendasi flow data:
-1. User mengisi data social/economic di profil Sangia Scieco
+1. User mengisi data social/economic di profil Sangia Sciecola
 2. Admin dapat memverifikasi dan menambahkan data dari crawler
-3. Data disimpan di tabel `researcher_impact_inputs` di DB Sangia Scieco
+3. Data disimpan di tabel `researcher_impact_inputs` di DB Sangia Sciecola
 4. Saat memanggil `/api/v1/impact/calculate`, load dari DB dan kirim ke API
 
 ```sql
@@ -298,7 +359,7 @@ Simpan hasilnya di `analysis_history` untuk ditampilkan di dashboard tanpa re-co
 
 ### Policy Recommendation (`POST /api/v1/recommendation/policy`)
 
-Kirim `research_landscape` dari DB Sangia Scieco (hasil agregat analisis sebelumnya):
+Kirim `research_landscape` dari DB Sangia Sciecola (hasil agregat analisis sebelumnya):
 
 ```php
 $landscape = [
@@ -318,10 +379,10 @@ Semakin lengkap `research_landscape`, semakin relevan rekomendasi yang dihasilka
 
 ---
 
-## 7. Arsitektur yang Disarankan di Sangia Scieco
+## 7. Arsitektur yang Disarankan di Sangia Sciecola
 
 ```
-Sangia Scieco (Frontend + Backend PHP/Laravel)
+Sangia Sciecola (Frontend + Backend PHP/Laravel)
 │
 ├── Admin Panel
 │   ├── User Management (generate/revoke API keys)
@@ -398,7 +459,7 @@ class SangiaApiClient {
 
 ## 8. CORS
 
-Tambahkan domain Sangia Scieco ke `CORS_ALLOWED_ORIGINS` di `.env` sangia-apis:
+Tambahkan domain Sangia Sciecola ke `CORS_ALLOWED_ORIGINS` di `.env` sangia-apis:
 ```
 CORS_ALLOWED_ORIGINS=https://app.sangia.org,https://admin.sangia.org,http://localhost:3000
 ```
@@ -407,7 +468,7 @@ CORS_ALLOWED_ORIGINS=https://app.sangia.org,https://admin.sangia.org,http://loca
 
 ## 9. Monitoring & Logging
 
-Sangia Scieco sebaiknya menyimpan log setiap call ke sangia-apis di DB:
+Sangia Sciecola sebaiknya menyimpan log setiap call ke sangia-apis di DB:
 ```sql
 CREATE TABLE api_call_logs (
   id            BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -416,12 +477,12 @@ CREATE TABLE api_call_logs (
   params        JSON,
   status        VARCHAR(20),
   duration_ms   INT,
-  data_source   VARCHAR(50),   -- 'sangia_scieco_db' atau 'orcid_api' dll
+  data_source   VARCHAR(50),   -- 'sangia_sciecola_db' atau 'orcid_api' dll
   called_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-Log `data_source` berguna untuk mengukur efisiensi: seberapa sering Sangia Scieco berhasil supply data dari DB vs harus fetch ke API eksternal.
+Log `data_source` berguna untuk mengukur efisiensi: seberapa sering Sangia Sciecola berhasil supply data dari DB vs harus fetch ke API eksternal.
 
 ---
 
@@ -444,15 +505,15 @@ Semua response API mengikuti pola:
 ```json
 {
   "status": "success" | "error" | "processing",
-  "data_source": "sangia_scieco_db" | "orcid_api" | "scopus_api" | "external_apis",
+  "data_source": "sangia_sciecola_db" | "orcid_api" | "scopus_api" | "external_apis",
   "cache_info": { "from_cache": false },
   "raw_data": { "...": "...", "fetched_at": "2025-01-01T00:00:00+00:00" },
   "api_version": "v1.1-batch"
 }
 ```
 
-- `data_source: "sangia_scieco_db"` → Sangia Scieco supply data, tidak ada fetch eksternal
+- `data_source: "sangia_sciecola_db"` → Sangia Sciecola supply data, tidak ada fetch eksternal
 - `data_source: "orcid_api"` → sangia-apis fetch dari ORCID, simpan `raw_data` ke DB
-- `raw_data` hanya ada saat `data_source` bukan `sangia_scieco_db`
+- `raw_data` hanya ada saat `data_source` bukan `sangia_sciecola_db`
 
 Selalu periksa `status` sebelum memproses data. Jika `"processing"`, lakukan loop batch.

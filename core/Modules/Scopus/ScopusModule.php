@@ -6,14 +6,13 @@ namespace Sangia\Core\Modules\Scopus;
 /**
  * Scopus Module — fetches author profile and publications.
  *
- * No result caching here. Sangia Scieco owns all persistence:
+ * No result caching here. Sangia Sciecola owns all persistence:
  *   - pass $suppliedData to skip the Scopus cURL call entirely
- *   - response always includes 'raw_data' so Sangia Scieco can save it to DB
+ *   - response always includes 'raw_data' so Sangia Sciecola can save it to DB
  */
 class ScopusModule
 {
     private const API_BASE  = 'https://api.elsevier.com/content';
-    private const OPENALEX  = 'https://api.openalex.org';
     private const MAX_COUNT = 25;
     private const TIMEOUT   = 15;
 
@@ -27,8 +26,8 @@ class ScopusModule
     /**
      * @param string     $authorId      Scopus Author ID
      * @param int        $count         Max publications to return
-     * @param bool       $refresh       Force re-fetch even if Sangia Scieco supplied data
-     * @param array|null $suppliedData  Author data already in Sangia Scieco DB — skips cURL
+     * @param bool       $refresh       Force re-fetch even if Sangia Sciecola supplied data
+     * @param array|null $suppliedData  Author data already in Sangia Sciecola DB — skips cURL
      */
     public function getAuthor(
         string $authorId,
@@ -42,22 +41,28 @@ class ScopusModule
         if (empty($authorId)) {
             return $this->error(400, 'authorid is required');
         }
+        // Scopus Author ID selalu numerik; tolak nilai lain agar tidak menyisip ke query Elsevier.
+        if (!preg_match('/^\d{5,15}$/', $authorId)) {
+            return $this->error(400, 'Invalid Scopus Author ID (digits only)');
+        }
 
-        // Use supplied data from Sangia Scieco DB (no external call needed)
+        // Use supplied data from Sangia Sciecola DB (no external call needed)
         if (!$refresh && $suppliedData !== null) {
             return array_merge($suppliedData, [
-                'data_source' => 'sangia_scieco_db',
+                'data_source' => 'sangia_sciecola_db',
                 'cache_info'  => ['from_cache' => true],
             ]);
         }
 
-        // Fetch fresh from Scopus / OpenAlex
+        // Fetch fresh from Scopus.
+        // Catatan: dulu ada cadangan ke OpenAlex dengan ID "A{scopusId}", padahal ID OpenAlex
+        // dan ID Scopus berbeda — hasilnya bisa penulis lain. Cadangan itu dihapus.
+        if (empty($this->apiKey)) {
+            return $this->error(503, 'Scopus API key not configured');
+        }
         $author = $this->fetchAuthorProfile($authorId);
         if (empty($author)) {
-            $author = $this->fetchAuthorFromOpenAlex($authorId);
-            if (empty($author)) {
-                return $this->error(404, "Author '$authorId' not found in Scopus or OpenAlex");
-            }
+            return $this->error(404, "Author '$authorId' not found in Scopus");
         }
 
         $publications = $this->fetchAuthorPublications($authorId, $count);
@@ -70,7 +75,7 @@ class ScopusModule
             'api_version'  => 'v6.0-modular',
             'data_source'  => $author['data_source'] ?? 'scopus',
             'cache_info'   => ['from_cache' => false],
-            // Sangia Scieco should save these fields to its DB
+            // Sangia Sciecola should save these fields to its DB
             'raw_data'     => [
                 'author'       => $author,
                 'publications' => $publications,
@@ -79,6 +84,48 @@ class ScopusModule
         ];
 
         return $result;
+    }
+
+    /**
+     * Satu halaman semua karya penulis (Scopus Search AU-ID, terurut tanggal), untuk harvester
+     * (src/Harvest/Tasks/ScopusWorksTask.php) yang menyimpan semua karya ber-DOI ke database.
+     * @return array{status:string, total?:int, start?:int, items?:list<array{doi:?string,title:string,journal:string,year:int,cited_by_count:int,document_type:string}>, code?:int, message?:string}
+     */
+    public function searchAuthorWorks(string $authorId, int $start = 0, int $count = self::MAX_COUNT): array
+    {
+        if (!preg_match('/^\d{5,15}$/', $authorId)) {
+            return $this->error(400, 'Invalid Scopus Author ID (digits only)');
+        }
+        if (empty($this->apiKey)) {
+            return $this->error(503, 'Scopus API key not configured');
+        }
+        $count = min(self::MAX_COUNT, max(1, $count));
+        $url = self::API_BASE . "/search/scopus?query=AU-ID($authorId)&start=" . max(0, $start) . "&count=$count&sort=coverDate&httpAccept=application%2Fjson"
+            . '&field=eid,prism:doi,dc:title,prism:publicationName,prism:volume,prism:issueIdentifier,prism:pageRange,prism:coverDate,citedby-count,subtypeDescription';
+        $code = 0;
+        $data = $this->httpGet($url, ['X-ELS-APIKey: ' . $this->apiKey], $code);
+        if ($data === []) {
+            return $this->error(in_array($code, [401, 403], true) ? 502 : ($code === 429 ? 429 : ($code === 0 ? 504 : 404)), 'Scopus search HTTP ' . $code);
+        }
+        $sr = $data['search-results'] ?? [];
+        $items = [];
+        foreach ((array) ($sr['entry'] ?? []) as $e) {
+            if (isset($e['error'])) {
+                continue; // "Result set was empty"
+            }
+            $items[] = [
+                'doi'            => $e['prism:doi'] ?? null,
+                'title'          => (string) ($e['dc:title'] ?? ''),
+                'journal'        => (string) ($e['prism:publicationName'] ?? ''),
+                'volume'         => $e['prism:volume'] ?? null,
+                'issue'          => $e['prism:issueIdentifier'] ?? null,
+                'pages'          => $e['prism:pageRange'] ?? null,
+                'year'           => (int) substr((string) ($e['prism:coverDate'] ?? '0'), 0, 4),
+                'cited_by_count' => (int) ($e['citedby-count'] ?? 0),
+                'document_type'  => (string) ($e['subtypeDescription'] ?? ''),
+            ];
+        }
+        return ['status' => 'success', 'total' => (int) ($sr['opensearch:totalResults'] ?? 0), 'start' => max(0, $start), 'items' => $items];
     }
 
     // ── Private fetchers ──────────────────────────────────────────────────────
@@ -114,27 +161,6 @@ class ScopusModule
         ];
     }
 
-    private function fetchAuthorFromOpenAlex(string $authorId): array
-    {
-        $url  = self::OPENALEX . "/authors/a$authorId?select=id,display_name,last_known_institution,works_count,cited_by_count,summary_stats";
-        $data = $this->httpGet($url, ['Accept: application/json']);
-
-        if (empty($data) || isset($data['error'])) return [];
-
-        $institution = $data['last_known_institution']['display_name'] ?? '';
-        $stats       = $data['summary_stats'] ?? [];
-
-        return [
-            'author_id'      => $authorId,
-            'full_name'      => $data['display_name'] ?? '',
-            'affiliation'    => $institution,
-            'h_index'        => (int) ($stats['h_index'] ?? 0),
-            'document_count' => (int) ($data['works_count'] ?? 0),
-            'citation_count' => (int) ($data['cited_by_count'] ?? 0),
-            'data_source'    => 'openalex_fallback',
-        ];
-    }
-
     private function fetchAuthorPublications(string $authorId, int $count): array
     {
         if (empty($this->apiKey)) return [];
@@ -164,7 +190,7 @@ class ScopusModule
         }, $entries);
     }
 
-    private function httpGet(string $url, array $headers = []): array
+    private function httpGet(string $url, array $headers = [], ?int &$code = null): array
     {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -178,6 +204,7 @@ class ScopusModule
         $body     = curl_exec($ch);
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
+        $code = (int) $httpCode;
 
         if ($httpCode !== 200 || !$body) return [];
         return json_decode($body, true) ?? [];

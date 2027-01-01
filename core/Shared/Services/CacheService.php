@@ -16,8 +16,8 @@ class CacheService
         $this->cacheDir = __DIR__ . '/../../../../writable/cache/' . strtolower($moduleName);
         $this->ttl = 604800; // 7 hari dalam detik (Default dari SdgConfig)
         
-        if (!is_dir($this->cacheDir)) {
-            mkdir($this->cacheDir, 0755, true);
+        if (!is_dir($this->cacheDir) && !@mkdir($this->cacheDir, 0755, true) && !is_dir($this->cacheDir)) {
+            error_log('[CacheService] cannot create ' . $this->cacheDir);
         }
     }
 
@@ -57,8 +57,10 @@ class CacheService
         $jsonData = json_encode($data);
         
         // Kompresi maksimal untuk menghemat disk space server
-        $compressedData = gzencode($jsonData, 9);
-        file_put_contents($filename, $compressedData);
+        $compressedData = gzencode((string) $jsonData, 9);
+        if (@file_put_contents($filename, $compressedData, LOCK_EX) === false) {
+            error_log('[CacheService] cannot write ' . $filename);
+        }
     }
 
     /**

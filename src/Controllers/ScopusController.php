@@ -12,7 +12,7 @@ class ScopusController extends BaseController
     {
         set_time_limit(45);
 
-        $authorId = trim($_GET['authorid'] ?? '');
+        $authorId = $this->stringParam($_GET, 'authorid');
         $count    = min(25, max(1, (int) ($_GET['count'] ?? 10)));
         $refresh  = filter_var($_GET['refresh'] ?? false, FILTER_VALIDATE_BOOLEAN);
 

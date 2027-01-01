@@ -12,13 +12,13 @@ use Sangia\Core\Modules\SDG\Config\SdgDictionary;
 use Sangia\Core\Shared\Services\CacheService;
 
 /**
- * Sangia Impact Score Engine.
+ * Sangia Wizdam Score Engine.
  *
  * Formula: Composite = Academic×0.40 + Social×0.25 + Economic×0.20 + SDG×0.15
  *
- * No result caching here. Sangia Scieco owns all persistence:
+ * No result caching here. Sangia Sciecola owns all persistence:
  *   - pass $suppliedWorks / $suppliedScopus to skip external API calls
- *   - response includes 'raw_data' so Sangia Scieco can save fresh fetches to DB
+ *   - response includes 'raw_data' so Sangia Sciecola can save fresh fetches to DB
  *
  * CacheService is only used for short-lived batch session state (partial accumulator).
  *
@@ -36,7 +36,8 @@ class SangiaScoreEngine
         'sdg'      => 0.15,
     ];
 
-    private const MAX_WORKS  = 50;
+    // Semua karya peneliti dihitung (tanpa batas jumlah); waktu dijaga oleh pemrosesan bertahap
+    // (BATCH_SIZE karya per permintaan, offset → next_offset), bukan dengan membuang karya.
     private const BATCH_SIZE = 20;
 
     private OrcidModule  $orcid;
@@ -64,10 +65,10 @@ class SangiaScoreEngine
      * @param bool        $refresh         Force re-fetch even if supplied data present
      * @param int         $batchSize       Works processed per HTTP request
      * @param int         $offset          Batch starting index (0 = first call)
-     * @param array       $weightOverride  Sangia Scieco admin composite weights
-     * @param array       $suppliedWorks   Works from Sangia Scieco DB — skips ORCID cURL
-     * @param array|null  $suppliedPerson  Person summary from Sangia Scieco DB
-     * @param array|null  $suppliedScopus  Scopus author data from Sangia Scieco DB
+     * @param array       $weightOverride  Sangia Sciecola admin composite weights
+     * @param array       $suppliedWorks   Works from Sangia Sciecola DB — skips ORCID cURL
+     * @param array|null  $suppliedPerson  Person summary from Sangia Sciecola DB
+     * @param array|null  $suppliedScopus  Scopus author data from Sangia Sciecola DB
      */
     public function calculate(
         string  $orcid,
@@ -89,16 +90,16 @@ class SangiaScoreEngine
 
         // ── Resolve ORCID data ────────────────────────────────────────────────
         if (!$refresh && !empty($suppliedWorks)) {
-            $works         = array_slice($suppliedWorks, 0, self::MAX_WORKS);
+            $works         = array_values($suppliedWorks);
             $personSummary = $suppliedPerson ?? [];
-            $orcidSource   = 'sangia_scieco_db';
+            $orcidSource   = 'sangia_sciecola_db';
             $rawOrcidData  = null;
         } else {
             $orcidData = $this->orcid->getProfile($orcid, $refresh && $offset === 0);
             if (($orcidData['status'] ?? '') === 'error') {
                 return $this->error(502, $orcidData['message'] ?? 'ORCID fetch failed');
             }
-            $works         = array_slice($orcidData['works'] ?? [], 0, self::MAX_WORKS);
+            $works         = array_values($orcidData['works'] ?? []);
             $personSummary = $orcidData['person_summary'] ?? [];
             $orcidSource   = 'orcid_api';
             $rawOrcidData  = $orcidData['raw_data'] ?? null;
@@ -167,15 +168,21 @@ class SangiaScoreEngine
 
         // Resolve Scopus data
         $rawScopusData = null;
-        if ($scopusId) {
-            if (!$refresh && $suppliedScopus !== null) {
-                $scopusData   = $suppliedScopus;
-                $scopusSource = 'sangia_scieco_db';
-            } else {
-                $scopusFull    = $this->scopus->getAuthor($scopusId, 25, false);
+        if (!$refresh && $suppliedScopus !== null) {
+            // Metrik akademik (h-index, sitasi) dari database Sciecola — dipakai juga bila
+            // peneliti belum punya Scopus Author ID.
+            $scopusData   = $suppliedScopus;
+            $scopusSource = 'sangia_sciecola_db';
+        } elseif ($scopusId) {
+            $scopusFull = $this->scopus->getAuthor($scopusId, 25, false);
+            if (($scopusFull['status'] ?? '') === 'success') {
                 $scopusData    = $scopusFull;
                 $scopusSource  = 'scopus_api';
                 $rawScopusData = $scopusFull['raw_data'] ?? null;
+            } else {
+                // Scopus tidak tersedia: jangan perlakukan pesan error sebagai data penulis.
+                $scopusData   = [];
+                $scopusSource = 'scopus_unavailable';
             }
         } else {
             $scopusData   = [];
@@ -202,6 +209,13 @@ class SangiaScoreEngine
             2
         );
 
+        // Pilar tanpa data masukan tetap dihitung 0 (rumus tidak diubah) — dilaporkan
+        // agar konsumen tahu skor komposit belum mencakup pilar tersebut.
+        $missingPillars = [];
+        if ($socialScore <= 0.0 && empty($social))     $missingPillars[] = 'social';
+        if ($economicScore <= 0.0 && empty($economic)) $missingPillars[] = 'economic';
+        if (empty($scopusData))                        $missingPillars[] = 'academic_citations';
+
         $result = [
             'status'           => 'success',
             'orcid'            => $orcid,
@@ -214,6 +228,7 @@ class SangiaScoreEngine
                 'sdg'       => round($sdgScore,      2),
             ],
             'weights'          => $w,
+            'missing_pillars'  => $missingPillars,
             'sdg_tags'         => $sdgTags,
             'sdg_by_work'      => $sdgByWork,
             'academic_metrics' => $this->academicMetrics($works, $scopusData),
@@ -228,7 +243,7 @@ class SangiaScoreEngine
             'cache_info'       => ['from_cache' => false],
         ];
 
-        // Include raw fetched data for Sangia Scieco to persist
+        // Include raw fetched data for Sangia Sciecola to persist
         $rawData = [];
         if ($rawOrcidData !== null) {
             $rawData['orcid'] = $rawOrcidData;
@@ -283,7 +298,8 @@ class SangiaScoreEngine
 
         $coverage      = min(1.0, count($sdgTags) / 5);
         $avgConfidence = array_sum(array_column($sdgTags, 'score')) / count($sdgTags);
-        $sdgScore      = round(($coverage * 0.4 + $avgConfidence * 0.6) * 100, 2);
+        $avgConfidence = max(0.0, min(1.0, $avgConfidence));
+        $sdgScore      = round(min(100.0, ($coverage * 0.4 + $avgConfidence * 0.6) * 100), 2);
 
         return [$sdgScore, $sdgTags, $byWork];
     }
@@ -296,7 +312,7 @@ class SangiaScoreEngine
             array_map(fn($k) => isset($social[$k]) ? (float) $social[$k] : null, $keys),
             fn($v) => $v !== null
         ));
-        return empty($values) ? 0.0 : round(array_sum($values) / count($values), 2);
+        return empty($values) ? 0.0 : round(max(0.0, min(100.0, array_sum($values) / count($values))), 2);
     }
 
     private function computeEconomicScore(array $economic): float
@@ -307,7 +323,7 @@ class SangiaScoreEngine
             array_map(fn($k) => isset($economic[$k]) ? (float) $economic[$k] : null, $keys),
             fn($v) => $v !== null
         ));
-        return empty($values) ? 0.0 : round(array_sum($values) / count($values), 2);
+        return empty($values) ? 0.0 : round(max(0.0, min(100.0, array_sum($values) / count($values))), 2);
     }
 
     private function academicMetrics(array $works, array $scopusData): array

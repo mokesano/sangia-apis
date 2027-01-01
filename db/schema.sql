@@ -2,8 +2,19 @@
 -- Database: sangia_ecosystem (shared across all Sangia repositories)
 -- Canonical schema definition: sciecola/UNIFIED_SCHEMA_GUIDE.md
 --
--- sangia-apis is a stateless analysis engine. It does NOT own data.
--- All persistent storage is handled by sangia-scieco and sciecola.
+-- sangia-apis is the analysis engine AND (since the harvester, src/Harvest/) the crawler:
+-- it crawls ORCID, Scopus Author IDs, citations, references, citing works, journal metrics,
+-- ISSNs and Scopus/SINTA researcher profiles itself and writes the results straight into the
+-- shared research tables (researchers, institutions, journals, publications,
+-- publication_authors, work_sdgs, citation_links, researcher_external_profiles,
+-- journal_issn_lookups — schema owned by sciecola/db/schema.sql), exactly as Sciecola does.
+-- Sciecola records crawl requests in harvest_jobs and monitors harvest_runs.
+--
+-- ── Tables created by sangia-apis (src/Harvest/HarvestSchema.php, automatic) ──────
+--
+--   harvest_jobs      crawl queue (job_type, identifier, priority, status, progress_json, …)
+--   harvest_runs      one row per harvester round (trigger_by, duration_ms, jobs, summary_json)
+--   harvest_seen_dois citing/referenced DOIs already tried as new articles (ExpandTask)
 --
 -- ── Tables sangia-apis reads from (defined in unified schema) ─────────────────
 --
@@ -13,7 +24,7 @@
 --   ecosystem_cache   OPTIONAL READ/WRITE: could replace file-based CacheService
 --                     for batch session state (partial accumulators)
 --
--- ── No tables are created by sangia-apis ─────────────────────────────────────
+-- ── No other tables are created by sangia-apis ───────────────────────────────
 --
 -- The file-based fallback (writable/revoked_keys.txt) holds sha256 hashes of
 -- revoked keys for offline deployments where DB is unreachable. This file is

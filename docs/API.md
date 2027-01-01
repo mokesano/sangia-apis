@@ -4,7 +4,7 @@
 **Versi API:** v1
 **Autentikasi:** `X-API-Key: sg_{user_id}_{timestamp}_{hmac16}`
 
-> API key dihasilkan oleh **Sangia Scieco** dan divalidasi secara stateless menggunakan HMAC-SHA256.
+> API key dihasilkan oleh **Sangia Sciecola** dan divalidasi secara stateless menggunakan HMAC-SHA256.
 > Semua endpoint wajib menyertakan API key kecuali yang ditandai _(publik)_.
 
 ---
@@ -21,6 +21,8 @@
 | GET | `/api/v1/scopus/author` | API Key | [scopus-author.md](endpoints/scopus-author.md) |
 | GET | `/api/v1/orcid/profile` | API Key | [orcid-profile.md](endpoints/orcid-profile.md) |
 | GET | `/api/v1/citation/doi` | API Key | [citation-doi.md](endpoints/citation-doi.md) |
+| POST | `/api/v1/citation/batch` | API Key | [citation-batch.md](endpoints/citation-batch.md) |
+| GET | `/api/v1/citation/citing` | API Key | [citation-citing.md](endpoints/citation-citing.md) |
 | GET | `/api/v1/journal/metrics` | API Key | [journal-metrics.md](endpoints/journal-metrics.md) |
 | GET | `/api/v1/sinta/score` | API Key | [sinta-score.md](endpoints/sinta-score.md) |
 | POST | `/api/v1/impact/calculate` | API Key | [impact-calculate.md](endpoints/impact-calculate.md) |
@@ -35,7 +37,7 @@ Setiap endpoint memiliki dokumentasi terpisah di [`docs/endpoints/`](endpoints/)
 - Response schema dengan contoh JSON
 - Daftar error codes
 - Panduan penggunaan umum
-- Panduan integrasi di Sangia Scieco (kode PHP + SQL)
+- Panduan integrasi di Sangia Sciecola (kode PHP + SQL)
 
 ---
 
@@ -65,11 +67,11 @@ Header response: `X-RateLimit-Limit`, `X-RateLimit-Remaining`
 ## Arsitektur Data
 
 sangia-apis adalah **pure analysis engine** — tidak menyimpan hasil apapun secara permanen.
-Semua persistensi data adalah tanggung jawab **Sangia Scieco**.
+Semua persistensi data adalah tanggung jawab **Sangia Sciecola**.
 
-### Pola `supplied_data` — Kirim data dari DB Sangia Scieco
+### Pola `supplied_data` — Kirim data dari DB Sangia Sciecola
 
-Jika Sangia Scieco sudah memiliki data di DB, kirimkan dalam request body.
+Jika Sangia Sciecola sudah memiliki data di DB, kirimkan dalam request body.
 sangia-apis akan menggunakan data tersebut **tanpa melakukan cURL ke API eksternal**.
 
 ```json
@@ -97,12 +99,12 @@ sangia-apis akan menggunakan data tersebut **tanpa melakukan cURL ke API ekstern
 }
 ```
 
-Response saat data disupply: `"data_source": "sangia_scieco_db"`
+Response saat data disupply: `"data_source": "sangia_sciecola_db"`
 
-### Pola `raw_data` — Simpan hasil ke DB Sangia Scieco
+### Pola `raw_data` — Simpan hasil ke DB Sangia Sciecola
 
 Ketika sangia-apis mengambil data dari API eksternal (ORCID/Scopus/dll), response menyertakan field `raw_data` berisi data mentah beserta `fetched_at`.
-Sangia Scieco harus menyimpan ini ke tabelnya (citations_cache, author_profiles_cache, dll).
+Sangia Sciecola harus menyimpan ini ke tabelnya (citations_cache, author_profiles_cache, dll).
 
 ```json
 {
@@ -123,7 +125,7 @@ Response saat data diambil dari API eksternal: `"data_source": "orcid_api"` / `"
 ## Override Bobot Analisis
 
 Semua endpoint SDG classify dan impact calculate menerima objek `weights` dalam request body.
-Bobot dari Sangia Scieco admin panel **selalu prioritas**; nilai default dalam kode hanya fallback.
+Bobot dari Sangia Sciecola admin panel **selalu prioritas**; nilai default dalam kode hanya fallback.
 
 ### SDG Classify — override bobot + threshold:
 ```json
@@ -168,7 +170,7 @@ Client memanggil endpoint berulang kali dengan `next_offset` sampai mendapat `st
 - `offset` (int, default `0`) — posisi mulai batch
 - `batch_size` (int, default `20`, max `50`) — jumlah karya per request
 
-**Contoh alur (JavaScript/Sangia Scieco):**
+**Contoh alur (JavaScript/Sangia Sciecola):**
 ```javascript
 async function classifyWithBatch(orcid, endpoint) {
   let offset = 0;
@@ -252,7 +254,7 @@ Klasifikasi SDG dari teks, DOI, atau ORCID.
 }
 ```
 Gunakan **salah satu**: `title+abstract`, `doi`, atau `orcid`. Jika `orcid`, gunakan pola batch.
-`supplied_works` — opsional, kirim data karya dari DB Sangia Scieco untuk skip fetch ORCID.
+`supplied_works` — opsional, kirim data karya dari DB Sangia Sciecola untuk skip fetch ORCID.
 
 **Response (title+abstract):**
 ```json
@@ -349,31 +351,31 @@ Profil peneliti lengkap dari ORCID public API.
 ---
 
 ### GET `/api/v1/citation/doi`
-Data sitasi multi-sumber untuk sebuah DOI.
+Kutipan masuk dan referensi keluar satu DOI dari banyak sumber, dideduplikasi per DOI. Sumber dipanggil bersamaan (3 putaran), bukan berurutan.
 
-**Query params:** `doi` (required), `limit` (1–50, default 15), `refresh` (bool)
+**Query params:** `doi` (required), `limit` (1–200, default 15; `0` = semua pengutip, dipaginasi)
 
-**Sumber:** OpenCitations → Crossref → OpenAlex → Semantic Scholar
+**Sumber:** Crossref, OpenAlex, OpenCitations, Semantic Scholar, PubMed
 
-**Response:**
-```json
-{
-  "status": "success",
-  "doi": "10.1234/example",
-  "article_metadata": { "title": "...", "authors": ["Budi Santoso"], "publication_year": 2023, "is_referenced_by": 42 },
-  "citations": {
-    "opencitations": [ { "citing_doi": "10.5678/...", "source": "opencitations" } ],
-    "crossref": [],
-    "openalex": [],
-    "semantic_scholar": []
-  },
-  "citation_count": { "opencitations": 12, "crossref": 0, "openalex": 8, "semantic_scholar": 6 },
-  "total_unique": 18,
-  "data_source": "external_apis",
-  "raw_data": { "doi": "10.1234/example", "metadata": {}, "counts": {}, "fetched_at": "2025-01-01T00:00:00+00:00" },
-  "cache_info": { "from_cache": false }
-}
-```
+**Response (ringkas):** `article_metadata`, `citation_counts` (per sumber + `best`), `counts_by_year`, `consolidated` (pengutip), `references`, `references_count`, `per_source`, `raw_data`. Lengkap: [citation-doi.md](endpoints/citation-doi.md).
+
+---
+
+### POST `/api/v1/citation/batch`
+Jumlah kutipan, referensi, dan pengutip untuk ≤50 DOI sekaligus, hanya dari OpenAlex dan Crossref (permintaan gabungan). Dipakai perayap latar Sangia Sciecola.
+
+**Body:** `{"dois": [...], "references": true, "citing": true}`
+
+**Response (ringkas):** `items[]` per DOI berisi `citation_counts`, `counts_by_year`, `references`, `references_count`, `citing` (halaman pertama, 200), `citing_total`, `citing_next_cursor`. Tanpa batas: semua referensi diresolusi; sisa pengutip lewat `GET /api/v1/citation/citing`. Lengkap: [citation-batch.md](endpoints/citation-batch.md).
+
+---
+
+### GET `/api/v1/citation/citing`
+Halaman lanjutan pengutip satu DOI dari OpenAlex (cursor, 200 per halaman, sampai `pages` halaman per panggilan).
+
+**Query params:** `doi` (required), `openalex_id`, `cursor` (default `*`), `pages` (1–25, default 5)
+
+**Response (ringkas):** `items[]`, `total`, `next_cursor`, `complete`. Lengkap: [citation-citing.md](endpoints/citation-citing.md).
 
 ---
 
@@ -430,7 +432,7 @@ Skor dan grade jurnal dari SINTA (Kemenristekdikti).
 ---
 
 ### POST `/api/v1/impact/calculate`
-Hitung Sangia Impact Score (komposit 4 pilar). Mendukung pola batch dan supplied data.
+Hitung Sangia Wizdam Score (komposit 4 pilar). Mendukung pola batch dan supplied data.
 
 **Request body:**
 ```json
@@ -539,7 +541,7 @@ Analisis tren berdasarkan data karya peneliti.
     "peak_year": 2023,
     "total_works_analyzed": 75
   },
-  "data_source": "sangia_scieco_db",
+  "data_source": "sangia_sciecola_db",
   "api_version": "v1.0-trend"
 }
 ```
@@ -643,7 +645,7 @@ Rekomendasi kebijakan berbasis data riset.
 ---
 
 ### POST `/api/v1/admin/keys/revoke`
-Cabut API key (hanya untuk panggilan dari backend Sangia Scieco).
+Cabut API key (hanya untuk panggilan dari backend Sangia Sciecola).
 
 **Request body:**
 ```json

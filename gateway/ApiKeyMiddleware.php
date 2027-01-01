@@ -56,6 +56,12 @@ class ApiKeyMiddleware
         return self::parseKey($key)['user_id'] ?? null;
     }
 
+    /** Returns the user_id embedded in a well-formed key (signature NOT checked), or null. */
+    public static function userIdOf(string $key): ?string
+    {
+        return self::parseKey($key)['user_id'] ?? null;
+    }
+
     /** Returns true when a key uses a supported prefix and field shape. */
     public static function isWellFormed(string $key): bool
     {
@@ -138,17 +144,23 @@ class ApiKeyMiddleware
 
         $pdo = Connection::get();
         if ($pdo !== null) {
-            // Unified schema: api_keys.is_active = 0 means revoked
-            $stmt = $pdo->prepare(
-                'SELECT 1 FROM api_keys WHERE key_hash = ? AND is_active = 0 LIMIT 1'
-            );
-            $stmt->execute([$hash]);
-            return (bool) $stmt->fetchColumn();
+            try {
+                // Unified schema: api_keys.is_active = 0 means revoked
+                $stmt = $pdo->prepare(
+                    'SELECT 1 FROM api_keys WHERE key_hash = ? AND is_active = 0 LIMIT 1'
+                );
+                $stmt->execute([$hash]);
+                if ($stmt->fetchColumn()) return true;
+            } catch (\Throwable $e) {
+                // Tabel api_keys belum ada / DB error: jangan jatuhkan semua permintaan,
+                // lanjut ke daftar berkas di bawah.
+                error_log('[ApiKeyMiddleware] revocation lookup failed: ' . $e->getMessage());
+            }
         }
 
         // Fallback: file stores sha256 hashes (written by AdminController when DB unavailable)
         if (!file_exists(self::REVOKE_FILE)) return false;
-        $list = file(self::REVOKE_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $list = file(self::REVOKE_FILE, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
         return in_array($hash, $list, true);
     }
 

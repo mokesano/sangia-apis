@@ -7,6 +7,14 @@ class Response
 {
     public static function json(mixed $data, int $status = 200): never
     {
+        // Modul mengembalikan array ['status' => 'error', 'code' => 4xx/5xx] lalu controller
+        // memanggil json($result) tanpa kode. Pakai kode dari payload agar error tidak
+        // terkirim sebagai "200 OK".
+        if ($status === 200 && is_array($data) && ($data['status'] ?? null) === 'error') {
+            $code = (int) ($data['code'] ?? 0);
+            $status = ($code >= 400 && $code <= 599) ? $code : 400;
+        }
+
         http_response_code($status);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
@@ -22,7 +30,9 @@ class Response
 
     public static function error(string $message, int $status = 400): never
     {
-        self::json(['success' => false, 'message' => $message], $status);
+        // 'status'/'code' disertakan agar bentuknya sama dengan error dari middleware & modul;
+        // 'success' tetap ada demi kompatibilitas.
+        self::json(['success' => false, 'status' => 'error', 'code' => $status, 'message' => $message], $status);
     }
 
     public static function notFound(string $message = 'Resource not found'): never
