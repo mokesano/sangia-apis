@@ -88,20 +88,22 @@ jobs:
               pushed="yes"
               break
             fi
+            if [ "$i" -eq 3 ]; then break; fi
             echo "Push percobaan $i gagal — refresh tip production lalu susun ulang commit."
             # Kemungkinan ada push lain yang memajukan tip: susun ulang di atas tip terbaru.
             git fetch --no-tags origin +refs/heads/production:refs/remotes/origin/production || true
-            NEW=$(git commit-tree "$(git rev-parse "${PROD_COMMIT}^{tree}")" \
+            # Perbarui variabel shell PROD_COMMIT secara langsung: nilai yang ditulis
+            # ke $GITHUB_ENV baru berlaku di step berikutnya, bukan di loop ini.
+            PROD_COMMIT=$(git commit-tree "$(git rev-parse "${PROD_COMMIT}^{tree}")" \
               -p refs/remotes/origin/production \
               -m "Production build ${GITHUB_RUN_NUMBER} from master@${GITHUB_SHA::7}")
-            echo "PROD_COMMIT=$NEW" >> "$GITHUB_ENV"
             sleep $((i * 5))
           done
 
           # CATATAN PERBAIKAN (P1 badge): penolakan push TIDAK lagi dianggap sukses.
           # Jika deployment benar-benar gagal, workflow harus merah agar terlihat.
           if [ -z "$pushed" ]; then
-            echo "::error::Deployment ke branch 'production' GAGAL setelah 3 percobaan (kemungkinan repository rules menolak, mis. GH013 'Waiting for Code Scanning results'). Jalankan workflow 'CodeQL Advanced' pada branch master agar scan tersedia untuk commit production, atau periksa https://github.com/<owner>/<repo>/rules?ref=refs/heads/production"
+            echo "::error::Deployment ke branch 'production' GAGAL setelah 3 percobaan. Lihat alasan penolakan pada log di atas. Jika tertulis GH013, sesuaikan ruleset branch production: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/rules?ref=refs%2Fheads%2Fproduction (commit deployment selalu baru, sehingga syarat 'Require code scanning results' tidak dapat terpenuhi sebelum push)."
             exit 1
           fi
           echo "✅ Branch production berhasil di-update (fast-forward) ke ${PROD_COMMIT}"
